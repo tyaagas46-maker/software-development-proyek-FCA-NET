@@ -6,6 +6,9 @@ use App\Http\Controllers\Admin\PelangganController;
 use App\Http\Controllers\AuthController;
 use Illuminate\Support\Facades\Route;
 
+use App\Http\Controllers\Admin\PembayaranController;
+use App\Http\Controllers\Admin\TagihanController;
+
 Route::get("/", function () {
     return redirect()->route("login");
 });
@@ -37,6 +40,17 @@ Route::middleware(["auth", "role:admin"])
         Route::resource("pelanggan", PelangganController::class)->except(["show", "destroy"]);
         Route::patch("pelanggan/{pelanggan}/toggle-status", [PelangganController::class, "toggleStatus"])
             ->name("pelanggan.toggle-status");
+
+
+        // Di dalam Route::middleware(["auth", "role:admin"])->prefix("admin")->name("admin.")->group(...)
+        Route::get("/tagihan", [TagihanController::class, "index"])->name("tagihan.index");
+        Route::post("/tagihan/generate", [TagihanController::class, "generate"])->name("tagihan.generate");
+        Route::get("/tagihan/{tagihan}", [TagihanController::class, "show"])->name("tagihan.show");
+
+        Route::post("/tagihan/{tagihan}/pembayaran", [PembayaranController::class, "store"])
+            ->name("pembayaran.store");
+        Route::patch("/pembayaran/{pembayaran}/batal", [PembayaranController::class, "batal"])
+            ->name("pembayaran.batal");
     });
 
 
