@@ -56,9 +56,8 @@ class Pelanggan extends Model
         return $this->status === 'aktif';
     }
 
-    // Aktifkan relasi ini nanti setelah kamu membuat Model Tagihan:
-    // public function tagihan()
-    // {
-    //     return $this->hasMany(Tagihan::class, 'id_pelanggan');
-    // }
+    public function tagihan(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(Tagihan::class, 'id_pelanggan');
+    }
 }
