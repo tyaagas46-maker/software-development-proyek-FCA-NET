@@ -126,6 +126,7 @@ class Tagihan extends Model
             'kurang_bayar' => $query->whereRaw("{$subTotalBayar} > 0 AND {$subTotalBayar} < tagihan.jumlah_tagihan"),
             'menunggak' => $query->whereRaw("{$subTotalBayar} = 0")->whereDate('jatuh_tempo', '<', today()),
             'belum_bayar' => $query->whereRaw("{$subTotalBayar} = 0")->whereDate('jatuh_tempo', '>=', today()),
+            'belum_lunas' => $query->whereRaw("{$subTotalBayar} < tagihan.jumlah_tagihan"), // <-- TAMBAHAN BARU
             default => $query,
         };
     }
