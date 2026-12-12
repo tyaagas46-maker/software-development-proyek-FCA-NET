@@ -14,6 +14,9 @@ use App\Http\Controllers\Admin\PengingatController;
 
 use App\Http\Controllers\Pelanggan\DashboardController as PelangganDashboardController;
 
+use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
+use App\Http\Controllers\Admin\LaporanController;
+
 Route::get("/", function () {
     return redirect()->route("login");
 });
@@ -34,9 +37,19 @@ Route::middleware(["auth", "role:admin"])
     ->prefix("admin")
     ->name("admin.")
     ->group(function () {
-        Route::get("/dashboard", function () {
-            return "Halo Admin: " . auth()->user()->nama;
-        })->name("dashboard");
+        // Dashboard Admin
+        Route::get("/dashboard", [AdminDashboardController::class, "index"])
+            ->name("dashboard");
+
+        // Laporan Bulanan
+        Route::get("/laporan", [LaporanController::class, "index"])
+            ->name("laporan.index");
+        Route::get("/laporan/export-matriks", [LaporanController::class, "exportMatriks"])
+            ->name("laporan.export-matriks");
+        Route::get("/laporan/export-pendapatan", [LaporanController::class, "exportPendapatan"])
+            ->name("laporan.export-pendapatan");
+        Route::get("/laporan/export-tunggakan", [LaporanController::class, "exportTunggakan"])
+            ->name("laporan.export-tunggakan");
 
         // CRUD Paket
         Route::resource("paket", PaketController::class)
@@ -49,7 +62,6 @@ Route::middleware(["auth", "role:admin"])
             ->name("pelanggan.toggle-status");
 
 
-        // Di dalam Route::middleware(["auth", "role:admin"])->prefix("admin")->name("admin.")->group(...)
         Route::get("/tagihan", [TagihanController::class, "index"])
             ->name("tagihan.index");
         Route::post("/tagihan/generate", [TagihanController::class, "generate"])
