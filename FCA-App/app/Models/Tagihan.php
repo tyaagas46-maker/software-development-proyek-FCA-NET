@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+use Carbon\Carbon;
+
 class Tagihan extends Model
 {
     use HasFactory;
@@ -129,5 +131,13 @@ class Tagihan extends Model
             'belum_lunas' => $query->whereRaw("{$subTotalBayar} < tagihan.jumlah_tagihan"), // <-- TAMBAHAN BARU
             default => $query,
         };
+    }
+
+    // Tambahkan method ini di dalam class Tagihan:
+    public function getPeriodeLabelAttribute(): string
+    {
+        return Carbon::parse($this->periode . '-01')
+            ->locale('id')
+            ->translatedFormat('F Y');
     }
 }

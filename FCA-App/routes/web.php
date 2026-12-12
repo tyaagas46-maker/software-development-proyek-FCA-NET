@@ -12,6 +12,8 @@ use App\Http\Controllers\Admin\TagihanController;
 use App\Http\Controllers\Admin\MatriksPembayaranController;
 use App\Http\Controllers\Admin\PengingatController;
 
+use App\Http\Controllers\Pelanggan\DashboardController as PelangganDashboardController;
+
 Route::get("/", function () {
     return redirect()->route("login");
 });
@@ -61,13 +63,13 @@ Route::middleware(["auth", "role:admin"])
             ->name("pembayaran.batal");
 
 
-        Route::get('/matriks', [MatriksPembayaranController::class, 'index'])
-            ->name('matriks.index');
+        Route::get("/matriks", [MatriksPembayaranController::class, "index"])
+            ->name("matriks.index");
 
-        Route::get('/pengingat', [PengingatController::class, 'index'])
-            ->name('pengingat.index');
-        Route::post('/pengingat/{tagihan}/kirim', [PengingatController::class, 'kirim'])
-            ->name('pengingat.kirim');
+        Route::get("/pengingat", [PengingatController::class, "index"])
+            ->name("pengingat.index");
+        Route::post("/pengingat/{tagihan}/kirim", [PengingatController::class, "kirim"])
+            ->name("pengingat.kirim");
     });
 
 
@@ -76,10 +78,10 @@ Route::middleware(["auth", "role:pelanggan"])
     ->prefix("pelanggan")
     ->name("pelanggan.")
     ->group(function () {
-        Route::get("/dashboard", function () {
-            return "Login berhasil sebagai Pelanggan: " . auth()->user()->nama;
-            // Nanti diganti Controller / view("pelanggan.dashboard")
-        })->name("dashboard");
+        Route::get("/dashboard", [PelangganDashboardController::class, "index"])
+            ->name("dashboard");
+        Route::get("/tagihan/{tagihan}", [PelangganDashboardController::class, "show"])
+            ->name("tagihan.show");
     });
 
 
