@@ -79,7 +79,7 @@ class TagihanController extends Controller
         $validated = $request->validate([
             'periode' => ['nullable', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
         ], [
-            'periode.regex' => 'Format periode harus YYYY-MM.',
+            'periode.regex' => 'Format periode harus YYYY-MM (contoh: 2026-12).',
         ]);
 
         $hasil = $generator->generateUntukPeriode($validated['periode'] ?? null);
@@ -87,7 +87,7 @@ class TagihanController extends Controller
         return redirect()->route('admin.tagihan.index', ['periode' => $hasil['periode']])
             ->with(
                 'success',
-                "Generate tagihan periode {$hasil['periode']} selesai: {$hasil['dibuat']} tagihan dibuat, {$hasil['dilewati']} sudah ada sebelumnya."
+                "Tagihan periode {$hasil['periode']} berhasil dibuat: {$hasil['dibuat']} tagihan baru, {$hasil['dilewati']} dilewati karena sudah ada."
             );
     }
 

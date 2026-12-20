@@ -1,8 +1,8 @@
 <x-layouts.guest title="Daftar Akun Pelanggan">
     <div class="space-y-6">
         <div class="space-y-1">
-            <h1 class="text-xl font-semibold tracking-tight text-slate-900">Registrasi Pelanggan</h1>
-            <p class="text-sm text-slate-500">Gunakan nomor HP yang sudah terdaftar di pengelola FCA Net.</p>
+            <h1 class="text-xl font-semibold tracking-tight text-slate-900">Daftar Akun Pelanggan</h1>
+            <p class="text-sm text-slate-500">Gunakan nomor HP yang sudah terdaftar pada data pelanggan FCA Net.</p>
         </div>
 
         <x-flash-messages />
@@ -30,13 +30,13 @@
                 :value="old('no_hp')"
                 placeholder="08xxxxxxxxxx"
                 autocomplete="tel"
-                hint="Nomor HP akan digunakan sebagai username untuk masuk."
+                hint="Nomor HP ini akan digunakan untuk masuk ke akun Anda."
                 required
             />
 
             <x-form.input
                 name="password"
-                label="Password"
+                label="Kata Sandi"
                 type="password"
                 placeholder="Minimal 6 karakter"
                 autocomplete="new-password"
@@ -46,9 +46,9 @@
 
             <x-form.input
                 name="password_confirmation"
-                label="Konfirmasi Password"
+                label="Konfirmasi Kata Sandi"
                 type="password"
-                placeholder="Ulangi password"
+                placeholder="Ulangi kata sandi"
                 autocomplete="new-password"
                 minlength="6"
                 required
@@ -62,7 +62,7 @@
         <div class="pt-4 border-t border-slate-100 text-center text-sm text-slate-500">
             Sudah punya akun?
             <a href="{{ route('login') }}" class="font-medium text-brand hover:text-brand-hover hover:underline underline-offset-4">
-                Login di sini
+                Masuk di sini
             </a>
         </div>
     </div>

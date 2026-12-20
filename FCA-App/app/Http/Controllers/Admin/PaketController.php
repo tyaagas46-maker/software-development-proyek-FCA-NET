@@ -32,9 +32,12 @@ class PaketController extends Controller
             'tarif_standar' => ['required', 'integer', 'min:1000'],
         ], [
             'nama_paket.required' => 'Nama paket wajib diisi.',
+            'nama_paket.max' => 'Nama paket maksimal 100 karakter.',
             'kecepatan_mbps.required' => 'Kecepatan wajib diisi.',
+            'kecepatan_mbps.max' => 'Kecepatan maksimal 50 karakter.',
             'tarif_standar.required' => 'Tarif standar wajib diisi.',
             'tarif_standar.integer' => 'Tarif standar harus berupa angka bulat.',
+            'tarif_standar.min' => 'Tarif standar minimal Rp1.000.',
         ]);
 
         Paket::create($validated);
@@ -54,6 +57,14 @@ class PaketController extends Controller
             'nama_paket' => ['required', 'string', 'max:100'],
             'kecepatan_mbps' => ['required', 'string', 'max:50'],
             'tarif_standar' => ['required', 'integer', 'min:1000'],
+        ], [
+            'nama_paket.required' => 'Nama paket wajib diisi.',
+            'nama_paket.max' => 'Nama paket maksimal 100 karakter.',
+            'kecepatan_mbps.required' => 'Kecepatan wajib diisi.',
+            'kecepatan_mbps.max' => 'Kecepatan maksimal 50 karakter.',
+            'tarif_standar.required' => 'Tarif standar wajib diisi.',
+            'tarif_standar.integer' => 'Tarif standar harus berupa angka bulat.',
+            'tarif_standar.min' => 'Tarif standar minimal Rp1.000.',
         ]);
 
         $paket->update($validated);

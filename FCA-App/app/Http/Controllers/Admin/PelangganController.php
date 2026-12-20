@@ -80,8 +80,21 @@ class PelangganController extends Controller
             'status' => ['required', Rule::in(['aktif', 'nonaktif'])],
             'siklus_tagihan' => ['required', 'integer', Rule::in([5, 21])],
         ], [
+            'nama.required' => 'Nama lengkap wajib diisi.',
+            'nama.max' => 'Nama lengkap maksimal 150 karakter.',
+            'no_hp.required' => 'Nomor HP wajib diisi.',
             'no_hp.regex' => 'Format nomor HP tidak valid. Gunakan nomor HP Indonesia (contoh: 081234567890).',
             'no_hp.unique' => 'Nomor HP tersebut sudah digunakan.',
+            'alamat.required' => 'Alamat wajib diisi.',
+            'alamat.max' => 'Alamat maksimal 500 karakter.',
+            'id_paket.required' => 'Paket internet wajib dipilih.',
+            'id_paket.exists' => 'Paket internet yang dipilih tidak ditemukan.',
+            'tarif_khusus.integer' => 'Tarif khusus harus berupa angka bulat.',
+            'tarif_khusus.min' => 'Tarif khusus minimal Rp1.000.',
+            'status.required' => 'Status langganan wajib dipilih.',
+            'status.in' => 'Status langganan harus Aktif atau Nonaktif.',
+            'siklus_tagihan.required' => 'Siklus tagihan wajib dipilih.',
+            'siklus_tagihan.integer' => 'Siklus tagihan harus berupa angka.',
             'siklus_tagihan.in' => 'Siklus tagihan hanya boleh tanggal 5 atau 21.',
         ]);
 
@@ -119,8 +132,21 @@ class PelangganController extends Controller
             'status' => ['required', Rule::in(['aktif', 'nonaktif'])],
             'siklus_tagihan' => ['required', 'integer', Rule::in([5, 21])],
         ], [
+            'nama.required' => 'Nama lengkap wajib diisi.',
+            'nama.max' => 'Nama lengkap maksimal 150 karakter.',
+            'no_hp.required' => 'Nomor HP wajib diisi.',
             'no_hp.regex' => 'Format nomor HP tidak valid. Gunakan nomor HP Indonesia (contoh: 081234567890).',
             'no_hp.unique' => 'Nomor HP tersebut sudah digunakan.',
+            'alamat.required' => 'Alamat wajib diisi.',
+            'alamat.max' => 'Alamat maksimal 500 karakter.',
+            'id_paket.required' => 'Paket internet wajib dipilih.',
+            'id_paket.exists' => 'Paket internet yang dipilih tidak ditemukan.',
+            'tarif_khusus.integer' => 'Tarif khusus harus berupa angka bulat.',
+            'tarif_khusus.min' => 'Tarif khusus minimal Rp1.000.',
+            'status.required' => 'Status langganan wajib dipilih.',
+            'status.in' => 'Status langganan harus Aktif atau Nonaktif.',
+            'siklus_tagihan.required' => 'Siklus tagihan wajib dipilih.',
+            'siklus_tagihan.integer' => 'Siklus tagihan harus berupa angka.',
             'siklus_tagihan.in' => 'Siklus tagihan hanya boleh tanggal 5 atau 21.',
         ]);
 

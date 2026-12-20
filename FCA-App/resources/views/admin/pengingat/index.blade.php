@@ -1,7 +1,7 @@
 <x-layouts.app title="Pengingat Tagihan WhatsApp">
     <x-page-header
         title="Pengingat Tagihan WhatsApp"
-        subtitle="Kirim pengingat tagihan ke pelanggan yang belum lunas dan catat riwayat pengirimannya."
+        subtitle="Kirim pengingat tagihan lewat WhatsApp ke pelanggan yang belum lunas dan pantau riwayatnya."
     />
 
     {{-- Filter Bar --}}
@@ -25,7 +25,7 @@
                     type="text"
                     name="search"
                     value="{{ request('search') }}"
-                    placeholder="Nama / No. HP"
+                    placeholder="Nama atau No. HP"
                     class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                 >
             </div>
@@ -38,8 +38,8 @@
                     class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                 >
                     <option value="">Semua Siklus</option>
-                    <option value="5" @selected(request('siklus_tagihan') == '5')>Tgl 5</option>
-                    <option value="21" @selected(request('siklus_tagihan') == '21')>Tgl 21</option>
+                    <option value="5" @selected(request('siklus_tagihan') == '5')>Tanggal 5</option>
+                    <option value="21" @selected(request('siklus_tagihan') == '21')>Tanggal 21</option>
                 </select>
             </div>
 
@@ -64,7 +64,7 @@
                     name="status_pengingat"
                     class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                 >
-                    <option value="semua" @selected($statusPengingat === 'semua')>Semua Log</option>
+                    <option value="semua" @selected($statusPengingat === 'semua')>Semua Status</option>
                     <option value="belum_diingatkan" @selected($statusPengingat === 'belum_diingatkan')>Belum Diingatkan</option>
                     <option value="sudah_diingatkan" @selected($statusPengingat === 'sudah_diingatkan')>Sudah Diingatkan</option>
                 </select>
@@ -125,7 +125,7 @@
                             </td>
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <p class="text-slate-900">{{ $t->periode_label }}</p>
-                                <p class="text-xs text-slate-500">JT: {{ $t->jatuh_tempo->format('d/m/Y') }}</p>
+                                <p class="text-xs text-slate-500">Jatuh tempo: {{ $t->jatuh_tempo->format('d/m/Y') }}</p>
                             </td>
                             <td class="px-5 py-3.5 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                                 Rp{{ number_format($t->sisa_tagihan, 0, ',', '.') }}

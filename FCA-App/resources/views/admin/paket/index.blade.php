@@ -1,7 +1,7 @@
 <x-layouts.app title="Data Paket">
     <x-page-header
         title="Data Paket Internet"
-        subtitle="Kelola daftar paket kecepatan WiFi dan tarif standar bulanan."
+        subtitle="Kelola daftar paket internet dan tarif standar bulanan."
     >
         <x-slot:actions>
             <x-button :href="route('admin.pelanggan.index')" variant="secondary" size="sm">
@@ -41,7 +41,7 @@
                                     <x-button :href="route('admin.paket.edit', $paket)" variant="secondary" size="xs">
                                         Edit
                                     </x-button>
-                                    <form action="{{ route('admin.paket.destroy', $paket) }}" method="POST" class="inline" onsubmit="return confirm('Hapus paket ini?')">
+                                    <form action="{{ route('admin.paket.destroy', $paket) }}" method="POST" class="inline" onsubmit="return confirm('Yakin ingin menghapus paket ini?')">
                                         @csrf
                                         @method('DELETE')
                                         <x-button type="submit" variant="danger-outline" size="xs">

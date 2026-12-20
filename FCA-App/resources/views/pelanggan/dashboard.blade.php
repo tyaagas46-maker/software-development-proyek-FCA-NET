@@ -6,7 +6,7 @@
 
     @if (! $pelanggan)
         <div class="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">
-            Akun Anda belum tertaut dengan data pelanggan FCA Net. Silakan hubungi pengelola untuk penautan data.
+            Akun Anda belum terhubung dengan data pelanggan FCA Net. Silakan hubungi pengelola untuk bantuan.
         </div>
     @else
         {{-- Info Pelanggan & Paket --}}
@@ -35,7 +35,7 @@
                     </p>
                 </div>
                 <div>
-                    <p class="text-xs text-slate-500">Siklus Jatuh Tempo</p>
+                    <p class="text-xs text-slate-500">Siklus Tagihan</p>
                     <p class="mt-0.5 font-medium text-slate-900">Setiap tanggal {{ $pelanggan->siklus_tagihan }}</p>
                 </div>
             </div>
@@ -45,8 +45,8 @@
         <section class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
             <div class="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
-                    <h2 class="text-base font-semibold text-slate-900">Tagihan Aktif Saat Ini</h2>
-                    <p class="text-xs text-slate-500">Daftar tagihan yang masih perlu diselesaikan.</p>
+                    <h2 class="text-base font-semibold text-slate-900">Tagihan Saat Ini</h2>
+                    <p class="text-xs text-slate-500">Tagihan yang belum lunas dan perlu dibayar.</p>
                 </div>
 
                 @if ($tagihanAktif->isNotEmpty())
@@ -63,7 +63,7 @@
                     <div>
                         <p class="font-medium">Semua tagihan Anda sudah lunas.</p>
                         @if ($tagihanBulanIni)
-                            <p class="text-xs text-emerald-700 mt-0.5">Tagihan {{ $tagihanBulanIni->periode_label }} telah terbayar.</p>
+                            <p class="text-xs text-emerald-700 mt-0.5">Tagihan {{ $tagihanBulanIni->periode_label }} sudah lunas.</p>
                         @endif
                     </div>
                 </div>
@@ -78,7 +78,7 @@
                                 <th class="px-5 py-3 text-right">Terbayar</th>
                                 <th class="px-5 py-3 text-right">Sisa</th>
                                 <th class="px-5 py-3">Status</th>
-                                <th class="px-5 py-3 text-right">Detail</th>
+                                <th class="px-5 py-3 text-right">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
@@ -109,7 +109,7 @@
         <section class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
             <div class="px-5 py-4 border-b border-slate-200">
                 <h2 class="text-base font-semibold text-slate-900">Riwayat Tagihan &amp; Pembayaran (12 Bulan Terakhir)</h2>
-                <p class="text-xs text-slate-500">Klik periode untuk melihat rincian struk pembayaran.</p>
+                <p class="text-xs text-slate-500">Klik periode untuk melihat rincian pembayaran.</p>
             </div>
 
             <div class="overflow-x-auto">
@@ -118,10 +118,10 @@
                         <tr>
                             <th class="px-5 py-3">Periode</th>
                             <th class="px-5 py-3">Jatuh Tempo</th>
-                            <th class="px-5 py-3 text-right">Nominal Tagihan</th>
+                            <th class="px-5 py-3 text-right">Tagihan</th>
                             <th class="px-5 py-3 text-right">Terbayar</th>
                             <th class="px-5 py-3">Status</th>
-                            <th class="px-5 py-3">Rincian Transaksi</th>
+                            <th class="px-5 py-3">Rincian Pembayaran</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">

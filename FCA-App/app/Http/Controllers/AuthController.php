@@ -35,7 +35,7 @@ class AuthController extends Controller
             "password" => ["required", "string"],
         ], [
             "username.required" => "Username atau nomor HP wajib diisi.",
-            "password.required" => "Password wajib diisi.",
+            "password.required" => "Kata sandi wajib diisi.",
         ]);
 
         $username = PhoneHelper::normalizeLoginIdentifier($validated["username"]);
@@ -49,7 +49,7 @@ class AuthController extends Controller
 
         return back()
             ->withErrors([
-                "username" => "Username / nomor HP atau password salah.",
+                "username" => "Username, nomor HP, atau kata sandi salah.",
             ])
             ->onlyInput("username");
     }
@@ -98,11 +98,12 @@ class AuthController extends Controller
             "password" => ["required", "string", "min:6", "confirmed"],
         ], [
             "nama.required" => "Nama lengkap wajib diisi.",
+            "nama.max" => "Nama lengkap maksimal 150 karakter.",
             "no_hp.required" => "Nomor HP wajib diisi.",
             "no_hp.regex" => "Format nomor HP tidak valid (contoh: 081234567890).",
-            "password.required" => "Password wajib diisi.",
-            "password.min" => "Password minimal 6 karakter.",
-            "password.confirmed" => "Konfirmasi password tidak cocok.",
+            "password.required" => "Kata sandi wajib diisi.",
+            "password.min" => "Kata sandi minimal 6 karakter.",
+            "password.confirmed" => "Konfirmasi kata sandi tidak cocok.",
         ]);
 
         $user = DB::transaction(function () use ($validated) {
@@ -119,19 +120,19 @@ class AuthController extends Controller
 
             if ($pelanggan->status !== "aktif") {
                 throw ValidationException::withMessages([
-                    "no_hp" => "Status berlangganan Anda saat ini nonaktif. Silakan hubungi pengelola FCA Net.",
+                    "no_hp" => "Status langganan Anda saat ini nonaktif. Silakan hubungi pengelola FCA Net.",
                 ]);
             }
 
             if ($pelanggan->id_user !== null) {
                 throw ValidationException::withMessages([
-                    "no_hp" => "Nomor HP ini sudah memiliki akun. Silakan langsung login.",
+                    "no_hp" => "Nomor HP ini sudah terdaftar. Silakan langsung masuk ke akun Anda.",
                 ]);
             }
 
             if (User::where("username", $validated["no_hp"])->exists()) {
                 throw ValidationException::withMessages([
-                    "no_hp" => "Nomor HP ini sudah terdaftar sebagai akun. Silakan langsung login.",
+                    "no_hp" => "Nomor HP ini sudah terdaftar. Silakan langsung masuk ke akun Anda.",
                 ]);
             }
 
@@ -155,6 +156,6 @@ class AuthController extends Controller
         $request->session()->regenerate();
 
         return redirect()->route("pelanggan.dashboard")
-            ->with("success", "Pendaftaran berhasil! Akun Anda telah tertaut dengan data pelanggan.");
+            ->with("success", "Pendaftaran berhasil! Akun Anda sudah terhubung dengan data pelanggan.");
     }
 }

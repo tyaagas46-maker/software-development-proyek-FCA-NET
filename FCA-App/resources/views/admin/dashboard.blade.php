@@ -1,7 +1,7 @@
 <x-layouts.app title="Dashboard Admin">
     <x-page-header
         title="Dashboard Admin"
-        subtitle="Ringkasan operasional pelanggan, tagihan periode {{ $ringkasanTagihan['periode'] }}, dan daftar penunggak."
+        subtitle="Ringkasan pelanggan, tagihan periode {{ $ringkasanTagihan['periode'] }}, dan daftar tunggakan."
     >
         <x-slot:actions>
             <x-button :href="route('admin.tagihan.index')" variant="secondary" size="sm">
@@ -21,7 +21,7 @@
             :subtext="'Aktif: ' . $pelangganAktif . ' • Nonaktif: ' . $pelangganNonaktif . ' • ' . $totalPaket . ' Paket'"
         />
         <x-stat-card
-            label="Siklus Pelanggan Aktif"
+            label="Pelanggan per Siklus"
             :value="$siklus5 . ' / ' . $siklus21"
             subtext="Tanggal 5 ({{ $siklus5 }}) • Tanggal 21 ({{ $siklus21 }})"
         />
@@ -33,7 +33,7 @@
         <x-stat-card
             label="Kas Masuk Bulan Ini"
             :value="'Rp' . number_format($kasMasukBulanIni, 0, ',', '.')"
-            subtext="Total seluruh periode yang dibayar bulan ini"
+            subtext="Total pembayaran masuk selama bulan ini"
             tone="accent"
         />
     </section>
@@ -42,8 +42,8 @@
     <section class="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-                <h2 class="text-sm font-semibold text-slate-900">Sebaran Status Tagihan ({{ $ringkasanTagihan['periode'] }})</h2>
-                <p class="text-xs text-slate-500">Total {{ $ringkasanTagihan['jumlah_tagihan'] }} tagihan tercatat pada periode berjalan.</p>
+                <h2 class="text-sm font-semibold text-slate-900">Status Tagihan ({{ $ringkasanTagihan['periode'] }})</h2>
+                <p class="text-xs text-slate-500">Total {{ $ringkasanTagihan['jumlah_tagihan'] }} tagihan pada periode ini.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
@@ -67,12 +67,12 @@
         <div class="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
                 <h2 class="text-base font-semibold text-slate-900">
-                    Daftar Penunggak
+                    Daftar Tunggakan
                     <span class="ml-1.5 inline-flex items-center rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 ring-1 ring-inset ring-rose-600/20">
                         {{ $totalPenunggakSemua }} Tagihan
                     </span>
                 </h2>
-                <p class="text-xs text-slate-500">Menampilkan hingga 15 tagihan menunggak dengan jatuh tempo terlama.</p>
+                <p class="text-xs text-slate-500">Menampilkan 15 tagihan menunggak terlama.</p>
             </div>
             <x-button :href="route('admin.pengingat.index', ['status' => 'menunggak'])" variant="secondary" size="xs">
                 Buka Pengingat WA
@@ -104,14 +104,14 @@
                             </td>
                             <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                 <x-button :href="route('admin.tagihan.show', $t)" variant="secondary" size="xs">
-                                    Detail / Bayar
+                                    Lihat &amp; Bayar
                                 </x-button>
                             </td>
                         </tr>
                     @empty
                         <tr>
                             <td colspan="5" class="px-5 py-8 text-center text-slate-500">
-                                Tidak ada pelanggan yang menunggak.
+                                Tidak ada tagihan yang menunggak.
                             </td>
                         </tr>
                     @endforelse
