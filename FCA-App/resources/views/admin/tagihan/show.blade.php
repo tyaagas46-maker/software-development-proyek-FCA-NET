@@ -47,7 +47,7 @@
             <section class="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 sm:p-6 shadow-2xs space-y-4">
                 <div>
                     <h2 class="text-base font-semibold text-slate-900">Catat Pembayaran Baru</h2>
-                    <p class="text-xs text-slate-500">Maksimal nominal Rp{{ number_format($tagihan->sisa_tagihan, 0, ',', '.') }}.</p>
+                    <p class="text-xs text-slate-500">Maksimal Rp{{ number_format($tagihan->sisa_tagihan, 0, ',', '.') }}.</p>
                 </div>
 
                 <form action="{{ route('admin.pembayaran.store', $tagihan) }}" method="POST" class="space-y-4">
@@ -82,7 +82,7 @@
                         label="Catatan (Opsional)"
                         type="text"
                         :value="old('catatan')"
-                        placeholder="Misal: Titip ke RT atau nama pengirim"
+                        placeholder="Contoh: Titip Pak RT atau nama pengirim"
                         maxlength="500"
                     />
 
@@ -98,7 +98,7 @@
             <section class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
                 <div class="px-5 py-4 border-b border-slate-200">
                     <h2 class="text-base font-semibold text-slate-900">Riwayat Pembayaran</h2>
-                    <p class="text-xs text-slate-500">Pembayaran yang dibatalkan tetap tercatat untuk audit dan tidak dihitung ke total terbayar.</p>
+                    <p class="text-xs text-slate-500">Pembayaran yang dibatalkan tetap tercatat sebagai riwayat, tetapi tidak dihitung dalam total terbayar.</p>
                 </div>
 
                 <div class="overflow-x-auto">
@@ -144,7 +144,7 @@
                                                 <input
                                                     type="text"
                                                     name="alasan_batal"
-                                                    placeholder="Alasan batal"
+                                                    placeholder="Alasan pembatalan"
                                                     minlength="3"
                                                     maxlength="300"
                                                     required
@@ -179,7 +179,7 @@
                 </div>
 
                 @if ($tagihan->pengingat->isEmpty())
-                    <p class="px-5 py-6 text-sm text-slate-500">Belum pernah dikirim pengingat untuk tagihan ini.</p>
+                    <p class="px-5 py-6 text-sm text-slate-500">Belum ada pengingat yang dikirim untuk tagihan ini.</p>
                 @else
                     <ul class="divide-y divide-slate-100 text-sm">
                         @foreach ($tagihan->pengingat as $log)

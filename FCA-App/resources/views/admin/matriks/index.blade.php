@@ -1,4 +1,4 @@
-<x-layouts.app title="Matriks Rekap Pembayaran {{ $tahun }}">
+<x-layouts.app title="Matriks Pembayaran {{ $tahun }}">
     <x-page-header
         title="Matriks Pembayaran ({{ $tahun }})"
         subtitle="Pantau status pembayaran seluruh pelanggan dari Januari hingga Desember dalam satu tampilan buku kas."
@@ -33,7 +33,7 @@
                     type="text"
                     name="search"
                     value="{{ request('search') }}"
-                    placeholder="Cari nama / No. HP"
+                    placeholder="Nama atau No. HP"
                     class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                 >
             </div>
@@ -46,8 +46,8 @@
                     class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                 >
                     <option value="">Semua Siklus</option>
-                    <option value="5" @selected(request('siklus_tagihan') == '5')>Tgl 5</option>
-                    <option value="21" @selected(request('siklus_tagihan') == '21')>Tgl 21</option>
+                    <option value="5" @selected(request('siklus_tagihan') == '5')>Tanggal 5</option>
+                    <option value="21" @selected(request('siklus_tagihan') == '21')>Tanggal 21</option>
                 </select>
             </div>
 
@@ -66,7 +66,7 @@
 
             <div class="flex items-center gap-2">
                 <x-button type="submit" size="sm" class="flex-1 sm:flex-initial">
-                    Tampilkan
+                    Filter
                 </x-button>
                 <x-button :href="route('admin.matriks.index')" variant="ghost" size="sm">
                     Reset
@@ -77,7 +77,7 @@
 
     {{-- Legenda Status --}}
     <div class="flex flex-wrap items-center gap-3 text-xs text-slate-600">
-        <span class="font-medium text-slate-700">Keterangan Sel:</span>
+        <span class="font-medium text-slate-700">Keterangan:</span>
         <span class="inline-flex items-center gap-1.5">
             <span class="h-3 w-3 rounded bg-emerald-100 border border-emerald-300"></span> Lunas
         </span>
@@ -90,7 +90,7 @@
         <span class="inline-flex items-center gap-1.5">
             <span class="h-3 w-3 rounded bg-slate-100 border border-slate-300"></span> Belum Bayar
         </span>
-        <span class="text-slate-400">&bull; Klik sel untuk membuka rincian/pembayaran.</span>
+        <span class="text-slate-400">&bull; Klik kotak bulan untuk melihat rincian atau mencatat pembayaran.</span>
     </div>
 
     {{-- Matriks Table --}}
@@ -146,7 +146,7 @@
                                     @endphp
                                     <td class="p-1 text-center align-middle border-l border-slate-100">
                                         <a href="{{ route('admin.tagihan.show', $tagihanSel) }}"
-                                           title="Klik untuk detail/bayar"
+                                           title="Klik untuk melihat rincian atau mencatat pembayaran"
                                            class="block rounded-md px-1.5 py-1.5 transition {{ $cellClass }}">
                                             @if ($tagihanSel->status_kode === 'lunas')
                                                 <span class="font-semibold tabular-nums whitespace-nowrap">&#10003; {{ number_format($tagihanSel->total_terbayar / 1000, 0) }}rb</span>
@@ -173,7 +173,7 @@
                     @empty
                         <tr>
                             <td colspan="15" class="px-5 py-8 text-center text-sm text-slate-500">
-                                Tidak ada data pelanggan.
+                                Tidak ada pelanggan yang sesuai dengan filter.
                             </td>
                         </tr>
                     @endforelse

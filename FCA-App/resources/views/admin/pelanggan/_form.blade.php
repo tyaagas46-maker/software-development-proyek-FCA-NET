@@ -17,12 +17,12 @@
 
         <x-form.input
             name="no_hp"
-            label="No. HP (WhatsApp)"
+            label="Nomor HP (WhatsApp)"
             type="text"
             inputmode="tel"
             :value="old('no_hp', $pelanggan?->no_hp)"
             placeholder="08xxxxxxxxxx"
-            hint="Format nomor Indonesia (contoh: 081234567890)."
+            hint="Gunakan nomor HP Indonesia yang aktif (contoh: 081234567890)."
             required
         />
     </div>
@@ -31,7 +31,7 @@
         name="alamat"
         label="Alamat"
         :value="old('alamat', $pelanggan?->alamat ?? '')"
-        placeholder="Alamat lengkap pelanggan (RT/RW, dusun)"
+        placeholder="Alamat lengkap (dusun, RT/RW)"
         maxlength="500"
         rows="3"
         required
@@ -40,7 +40,7 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <x-form.select name="id_paket" label="Paket Internet" required>
             @if (! $pelanggan)
-                <option value="" disabled @selected(! old('id_paket'))>-- Pilih Paket --</option>
+                <option value="" disabled @selected(! old('id_paket'))>Pilih paket internet</option>
             @endif
             @foreach ($pakets as $paket)
                 <option value="{{ $paket->id }}" @selected(old('id_paket', $pelanggan?->id_paket) == $paket->id)>
@@ -54,9 +54,9 @@
             label="Tarif Khusus (Rp)"
             type="number"
             :value="old('tarif_khusus', $pelanggan?->tarif_khusus)"
-            placeholder="Kosongkan jika ikut tarif standar"
+            placeholder="Kosongkan jika sesuai tarif standar"
             min="1000"
-            hint="Opsional. Isi hanya jika pelanggan memiliki tarif khusus."
+            hint="Opsional. Isi hanya jika pelanggan mendapat tarif berbeda."
         />
     </div>
 
@@ -66,7 +66,7 @@
             <option value="21" @selected(old('siklus_tagihan', $pelanggan?->siklus_tagihan) == 21)>Tanggal 21</option>
         </x-form.select>
 
-        <x-form.select name="status" label="Status Berlangganan" required>
+        <x-form.select name="status" label="Status Langganan" required>
             <option value="aktif" @selected(old('status', $pelanggan?->status ?? 'aktif') === 'aktif')>Aktif</option>
             <option value="nonaktif" @selected(old('status', $pelanggan?->status) === 'nonaktif')>Nonaktif</option>
         </x-form.select>

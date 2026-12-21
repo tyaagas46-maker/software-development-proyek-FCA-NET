@@ -11,7 +11,7 @@
         ['label' => 'Pelanggan', 'route' => 'admin.pelanggan.index', 'active' => 'admin.pelanggan.*'],
         ['label' => 'Paket', 'route' => 'admin.paket.index', 'active' => 'admin.paket.*'],
         ['label' => 'Tagihan', 'route' => 'admin.tagihan.index', 'active' => 'admin.tagihan.*'],
-        ['label' => 'Matriks', 'route' => 'admin.matriks.index', 'active' => 'admin.matriks.*'],
+        ['label' => 'Rekap Pembayaran', 'route' => 'admin.matriks.index', 'active' => 'admin.matriks.*'],
         ['label' => 'Pengingat WA', 'route' => 'admin.pengingat.index', 'active' => 'admin.pengingat.*'],
         ['label' => 'Laporan', 'route' => 'admin.laporan.index', 'active' => 'admin.laporan.*'],
     ];
@@ -150,7 +150,7 @@
     <footer class="border-t border-slate-200 bg-white py-4 px-4 sm:px-6 lg:px-8">
         <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
             <span>FCA Net Karangpakis</span>
-            <span>Sistem Pengelolaan WiFi Lokal</span>
+            <span>Sistem Pengelolaan Pelanggan &amp; Tagihan WiFi</span>
         </div>
     </footer>
 </body>

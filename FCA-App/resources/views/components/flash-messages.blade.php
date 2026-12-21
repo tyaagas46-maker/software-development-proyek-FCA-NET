@@ -27,7 +27,7 @@
 
 @if ($errors->any())
     <div role="alert" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-        <p class="font-medium mb-1">Periksa kembali input berikut:</p>
+        <p class="font-medium mb-1">Mohon periksa kembali isian berikut:</p>
         <ul class="list-disc list-inside space-y-0.5 text-rose-700">
             @foreach ($errors->all() as $error)
                 <li>{{ $error }}</li>

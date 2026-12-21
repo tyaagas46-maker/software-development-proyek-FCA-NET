@@ -104,7 +104,7 @@ class LaporanController extends Controller
             fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM agar Excel membaca rapi
 
             fputcsv($out, [
-                "No", "Nama Pelanggan", "No HP", "Alamat", "Paket", "Siklus", "Tarif Aktif",
+                "No", "Nama Pelanggan", "No. HP", "Alamat", "Paket", "Siklus", "Tarif Aktif",
                 "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
                 "Total Terbayar Setahun",
             ]);
@@ -177,7 +177,7 @@ class LaporanController extends Controller
             fwrite($out, "\xEF\xBB\xBF");
 
             fputcsv($out, [
-                "No", "Tanggal Bayar", "Nama Pelanggan", "No HP",
+                "No", "Tanggal Bayar", "Nama Pelanggan", "No. HP",
                 "Periode Tagihan", "Metode", "Nominal (Rp)", "Catatan", "Dicatat Oleh",
             ]);
 
@@ -222,7 +222,7 @@ class LaporanController extends Controller
             fwrite($out, "\xEF\xBB\xBF");
 
             fputcsv($out, [
-                "No", "Nama Pelanggan", "No HP", "Alamat", "Paket", "Siklus",
+                "No", "Nama Pelanggan", "No. HP", "Alamat", "Paket", "Siklus",
                 "Periode", "Jatuh Tempo", "Tagihan (Rp)", "Terbayar (Rp)", "Sisa (Rp)", "Status",
             ]);
 

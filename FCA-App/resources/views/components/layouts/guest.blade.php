@@ -37,7 +37,7 @@
     </main>
 
     <footer class="py-5 px-4 text-center text-xs text-slate-400">
-        &copy; {{ date('Y') }} FCA Net Karangpakis. Sistem Pengelolaan Pelanggan &amp; Tagihan.
+        &copy; {{ date('Y') }} FCA Net Karangpakis. Sistem Pengelolaan Pelanggan &amp; Tagihan WiFi.
     </footer>
 </body>
 </html>

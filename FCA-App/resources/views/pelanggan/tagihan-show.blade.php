@@ -3,7 +3,7 @@
         title="Rincian Tagihan {{ $tagihan->periode_label }}"
         subtitle="{{ $tagihan->pelanggan->nama }} &bull; {{ $tagihan->pelanggan->paket->nama_paket }} ({{ $tagihan->pelanggan->paket->kecepatan_mbps }} Mbps)"
         :back-url="route('pelanggan.dashboard')"
-        back-label="Kembali ke Dashboard"
+        back-label="Kembali ke Portal Pelanggan"
     >
         <x-slot:actions>
             <x-status-badge :status="$tagihan->status_kode" :label="$tagihan->status_label" />
@@ -35,8 +35,8 @@
     {{-- Riwayat Pembayaran Masuk --}}
     <section class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-200">
-            <h2 class="text-base font-semibold text-slate-900">Pembayaran Masuk</h2>
-            <p class="text-xs text-slate-500">Daftar pembayaran sah yang telah tercatat pada tagihan ini.</p>
+            <h2 class="text-base font-semibold text-slate-900">Riwayat Pembayaran</h2>
+            <p class="text-xs text-slate-500">Daftar pembayaran yang sudah tercatat untuk tagihan ini.</p>
         </div>
 
         <div class="overflow-x-auto">
@@ -64,7 +64,7 @@
                     @empty
                         <tr>
                             <td colspan="3" class="px-5 py-8 text-center text-slate-500">
-                                Belum ada pembayaran yang masuk.
+                                Belum ada pembayaran yang tercatat.
                             </td>
                         </tr>
                     @endforelse

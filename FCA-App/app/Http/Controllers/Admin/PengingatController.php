@@ -135,24 +135,24 @@ class PengingatController extends Controller
 
         if ($tagihan->status_kode === 'kurang_bayar') {
             return "Halo Bapak/Ibu {$pelanggan->nama},\n"
-                . "Kami dari *FCA Net Karangpakis* menginformasikan rincian tagihan internet Anda untuk periode *{$namaBulan}* ({$namaPaket}):\n"
-                . "- Total Tagihan: {$formatRp($tagihan->jumlah_tagihan)}\n"
-                . "- Sudah Dibayar: {$formatRp($tagihan->total_terbayar)}\n"
-                . "- Sisa Tagihan: *{$formatRp($tagihan->sisa_tagihan)}* (Jatuh tempo: {$jatuhTempo})\n\n"
-                . "Mohon kesediaannya untuk melunasi sisa tagihan tersebut. Terima kasih.";
+                . "Kami dari *FCA Net Karangpakis* menginformasikan rincian tagihan WiFi Anda untuk periode *{$namaBulan}* ({$namaPaket}):\n"
+                . "- Total tagihan: {$formatRp($tagihan->jumlah_tagihan)}\n"
+                . "- Sudah dibayar: {$formatRp($tagihan->total_terbayar)}\n"
+                . "- Sisa tagihan: *{$formatRp($tagihan->sisa_tagihan)}* (jatuh tempo: {$jatuhTempo})\n\n"
+                . "Mohon bantuannya untuk melunasi sisa tagihan tersebut. Terima kasih.";
         }
 
         if ($tagihan->status_kode === 'menunggak') {
             return "Halo Bapak/Ibu {$pelanggan->nama},\n"
-                . "Kami dari *FCA Net Karangpakis* menginformasikan bahwa tagihan internet Anda untuk periode *{$namaBulan}* ({$namaPaket}) "
-                . "sebesar *{$formatRp($tagihan->jumlah_tagihan)}* telah melewati jatuh tempo (*{$jatuhTempo}*).\n\n"
-                . "Mohon kesediaannya untuk segera melakukan pembayaran. Terima kasih atas perhatiannya.";
+                . "Kami dari *FCA Net Karangpakis* menginformasikan bahwa tagihan WiFi Anda untuk periode *{$namaBulan}* ({$namaPaket}) "
+                . "sebesar *{$formatRp($tagihan->jumlah_tagihan)}* sudah melewati jatuh tempo (*{$jatuhTempo}*).\n\n"
+                . "Mohon bantuannya untuk segera melakukan pembayaran. Terima kasih atas kerja samanya.";
         }
 
         // Status belum_bayar (pengingat menjelang jatuh tempo)
         return "Halo Bapak/Ibu {$pelanggan->nama},\n"
-            . "Kami dari *FCA Net Karangpakis* mengingatkan tagihan internet Anda untuk periode *{$namaBulan}* ({$namaPaket}) "
-            . "sebesar *{$formatRp($tagihan->jumlah_tagihan)}* dengan jatuh tempo pada *{$jatuhTempo}*.\n\n"
-            . "Terima kasih telah menggunakan layanan FCA Net.";
+            . "Kami dari *FCA Net Karangpakis* mengingatkan bahwa tagihan WiFi Anda untuk periode *{$namaBulan}* ({$namaPaket}) "
+            . "sebesar *{$formatRp($tagihan->jumlah_tagihan)}* jatuh tempo pada *{$jatuhTempo}*.\n\n"
+            . "Terima kasih sudah menggunakan layanan FCA Net.";
     }
 }

@@ -9,7 +9,7 @@ class GenerateTagihanBulanan extends Command
 {
     protected $signature = 'tagihan:generate {periode? : Format YYYY-MM, kosongkan untuk bulan ini}';
 
-    protected $description = 'Generate tagihan bulanan untuk semua pelanggan aktif';
+    protected $description = 'Buat tagihan bulanan untuk semua pelanggan aktif';
 
     public function handle(TagihanGeneratorService $generator): int
     {

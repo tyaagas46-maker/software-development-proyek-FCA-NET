@@ -22,9 +22,14 @@ class PembayaranController extends Controller
             'catatan' => ['nullable', 'string', 'max:500'],
         ], [
             'jumlah_bayar.required' => 'Nominal pembayaran wajib diisi.',
+            'jumlah_bayar.integer' => 'Nominal pembayaran harus berupa angka bulat.',
             'jumlah_bayar.min' => 'Nominal pembayaran minimal Rp1.',
+            'metode.required' => 'Metode pembayaran wajib dipilih.',
             'metode.in' => 'Metode pembayaran hanya Tunai atau Transfer.',
+            'tanggal_bayar.required' => 'Tanggal bayar wajib diisi.',
+            'tanggal_bayar.date' => 'Format tanggal bayar tidak valid.',
             'tanggal_bayar.before_or_equal' => 'Tanggal bayar tidak boleh melebihi hari ini.',
+            'catatan.max' => 'Catatan maksimal 500 karakter.',
         ]);
 
         DB::transaction(function () use ($tagihan, $validated) {
@@ -68,6 +73,7 @@ class PembayaranController extends Controller
         ], [
             'alasan_batal.required' => 'Alasan pembatalan wajib diisi.',
             'alasan_batal.min' => 'Alasan pembatalan minimal 3 karakter.',
+            'alasan_batal.max' => 'Alasan pembatalan maksimal 300 karakter.',
         ]);
 
         if ($pembayaran->isDibatalkan()) {
@@ -84,6 +90,6 @@ class PembayaranController extends Controller
         ]);
 
         return redirect()->route('admin.tagihan.show', $pembayaran->id_tagihan)
-            ->with('success', 'Pembayaran berhasil dibatalkan dan tidak dihitung dalam status tagihan.');
+            ->with('success', 'Pembayaran berhasil dibatalkan dan tidak lagi dihitung dalam total tagihan.');
     }
 }

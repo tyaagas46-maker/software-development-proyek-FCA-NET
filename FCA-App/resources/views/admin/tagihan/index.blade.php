@@ -1,7 +1,7 @@
 <x-layouts.app title="Daftar Tagihan">
     <x-page-header
         title="Daftar Tagihan Bulanan"
-        subtitle="Generate tagihan otomatis per periode, pantau status pelunasan, dan catat pembayaran."
+        subtitle="Buat tagihan bulanan per periode, pantau status pembayaran, dan catat pelunasan."
     />
 
     {{-- Generate & Filter Grid --}}
@@ -12,7 +12,7 @@
                 @csrf
                 <div>
                     <label for="generate-periode" class="block text-xs font-medium text-slate-700 mb-1">
-                        Generate Tagihan Periode
+                        Buat Tagihan Periode
                     </label>
                     <div class="flex items-center gap-2">
                         <input
@@ -24,11 +24,11 @@
                             class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                         >
                         <x-button type="submit" size="sm" class="shrink-0">
-                            Generate
+                            Buat Tagihan
                         </x-button>
                     </div>
                 </div>
-                <p class="text-xs text-slate-500">Membuat tagihan untuk pelanggan aktif yang belum memiliki tagihan pada periode tersebut.</p>
+                <p class="text-xs text-slate-500">Membuat tagihan otomatis bagi pelanggan aktif yang belum tertagih di periode ini.</p>
             </form>
         </section>
 
@@ -53,7 +53,7 @@
                         type="text"
                         name="search"
                         value="{{ request('search') }}"
-                        placeholder="Nama / No. HP"
+                        placeholder="Nama atau No. HP"
                         class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                     >
                 </div>
@@ -66,8 +66,8 @@
                         class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                     >
                         <option value="">Semua Siklus</option>
-                        <option value="5" @selected(request('siklus_tagihan') == '5')>Tgl 5</option>
-                        <option value="21" @selected(request('siklus_tagihan') == '21')>Tgl 21</option>
+                        <option value="5" @selected(request('siklus_tagihan') == '5')>Tanggal 5</option>
+                        <option value="21" @selected(request('siklus_tagihan') == '21')>Tanggal 21</option>
                     </select>
                 </div>
 
@@ -166,14 +166,14 @@
                             </td>
                             <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                 <x-button :href="route('admin.tagihan.show', $t)" variant="secondary" size="xs">
-                                    Detail / Bayar
+                                    Lihat &amp; Bayar
                                 </x-button>
                             </td>
                         </tr>
                     @empty
                         <tr>
                             <td colspan="8" class="px-5 py-8 text-center text-slate-500">
-                                Belum ada tagihan pada filter ini.
+                                Tidak ada tagihan yang sesuai dengan filter.
                             </td>
                         </tr>
                     @endforelse

@@ -1,7 +1,7 @@
 <x-layouts.app title="Data Pelanggan">
     <x-page-header
         title="Data Pelanggan"
-        subtitle="Kelola data pelanggan, paket berlangganan, siklus jatuh tempo, dan status aktif."
+        subtitle="Kelola data pelanggan, paket internet, siklus tagihan, dan status langganan."
     >
         <x-slot:actions>
             <x-button :href="route('admin.paket.index')" variant="secondary" size="sm">
@@ -125,7 +125,7 @@
                                 @if ($p->id_user)
                                     <span class="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700">Terdaftar</span>
                                 @else
-                                    <span class="text-slate-400">Belum</span>
+                                    <span class="text-slate-400">Belum Daftar</span>
                                 @endif
                             </td>
                             <td class="px-5 py-3.5 text-right whitespace-nowrap">
@@ -150,7 +150,7 @@
                     @empty
                         <tr>
                             <td colspan="8" class="px-5 py-8 text-center text-slate-500">
-                                Belum ada data pelanggan yang sesuai filter.
+                                Tidak ada pelanggan yang sesuai dengan filter.
                             </td>
                         </tr>
                     @endforelse

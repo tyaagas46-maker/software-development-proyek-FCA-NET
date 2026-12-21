@@ -1,8 +1,8 @@
-<x-layouts.guest title="Login">
+<x-layouts.guest title="Masuk">
     <div class="space-y-6">
         <div class="space-y-1">
             <h1 class="text-xl font-semibold tracking-tight text-slate-900">Masuk ke Akun</h1>
-            <p class="text-sm text-slate-500">Gunakan username admin atau nomor HP yang terdaftar.</p>
+            <p class="text-sm text-slate-500">Masukkan username admin atau nomor HP Anda yang terdaftar.</p>
         </div>
 
         <x-flash-messages />
@@ -23,9 +23,9 @@
 
             <x-form.input
                 name="password"
-                label="Password"
+                label="Kata Sandi"
                 type="password"
-                placeholder="Masukkan password"
+                placeholder="Masukkan kata sandi"
                 autocomplete="current-password"
                 required
             />
@@ -49,7 +49,7 @@
         </form>
 
         <div class="pt-4 border-t border-slate-100 text-center text-sm text-slate-500">
-            Pelanggan baru FCA Net?
+            Sudah berlangganan FCA Net?
             <a href="{{ route('register') }}" class="font-medium text-brand hover:text-brand-hover hover:underline underline-offset-4">
                 Daftar akun di sini
             </a>

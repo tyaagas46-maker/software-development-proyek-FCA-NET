@@ -1,7 +1,7 @@
 <x-layouts.app title="Laporan Bulanan {{ $namaBulan }}">
     <x-page-header
         title="Laporan Bulanan ({{ $namaBulan }})"
-        subtitle="Ringkasan pendapatan kas masuk, rekap penagihan periode, dan ekspor file CSV."
+        subtitle="Ringkasan kas masuk, rekap tagihan dan tunggakan, serta unduh laporan CSV."
         :back-url="route('admin.dashboard')"
         back-label="Kembali ke Dashboard"
     />
@@ -25,7 +25,7 @@
         </form>
 
         <div class="space-y-1.5">
-            <p class="text-xs font-medium text-slate-500">Unduh Rekap Excel (CSV)</p>
+            <p class="text-xs font-medium text-slate-500">Unduh Laporan (CSV)</p>
             <div class="flex flex-wrap items-center gap-2">
                 <x-button :href="route('admin.laporan.export-matriks', ['tahun' => $tahun])" variant="secondary" size="xs">
                     Matriks {{ $tahun }}
@@ -43,7 +43,7 @@
     {{-- Ringkasan Pendapatan --}}
     <section class="space-y-4">
         <div>
-            <h2 class="text-base font-semibold text-slate-900">1. Pendapatan Masuk di Bulan {{ $namaBulan }}</h2>
+            <h2 class="text-base font-semibold text-slate-900">1. Kas Masuk Bulan {{ $namaBulan }}</h2>
             <p class="text-xs text-slate-500">Berdasarkan tanggal pembayaran yang dicatat.</p>
         </div>
 
@@ -69,12 +69,12 @@
                 <table class="min-w-full divide-y divide-slate-200 text-sm">
                     <thead class="bg-slate-50 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
                         <tr>
-                            <th class="px-5 py-3">Tgl Bayar</th>
+                            <th class="px-5 py-3">Tanggal Bayar</th>
                             <th class="px-5 py-3">Pelanggan</th>
-                            <th class="px-5 py-3">Untuk Periode</th>
+                            <th class="px-5 py-3">Periode Tagihan</th>
                             <th class="px-5 py-3">Metode</th>
                             <th class="px-5 py-3 text-right">Nominal</th>
-                            <th class="px-5 py-3">Pencatat</th>
+                            <th class="px-5 py-3">Dicatat Oleh</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -120,7 +120,7 @@
                 :subtext="$rekapTagihan['jumlah_tagihan'] . ' tagihan'"
             />
             <x-stat-card
-                label="Sudah Terbayar"
+                label="Total Terbayar"
                 :value="'Rp' . number_format($rekapTagihan['total_terbayar'], 0, ',', '.')"
                 tone="success"
             />
@@ -161,7 +161,7 @@
                                 </td>
                                 <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                     <x-button :href="route('admin.tagihan.show', $t)" variant="secondary" size="xs">
-                                        Detail / Bayar
+                                        Lihat &amp; Bayar
                                     </x-button>
                                 </td>
                             </tr>

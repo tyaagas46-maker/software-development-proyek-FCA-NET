@@ -1,7 +1,7 @@
 <x-layouts.app title="Tambah Pelanggan">
     <x-page-header
         title="Tambah Pelanggan"
-        subtitle="Daftarkan pelanggan baru beserta paket dan siklus tagihan."
+        subtitle="Tambahkan data pelanggan baru beserta paket dan siklus tagihannya."
         :back-url="route('admin.pelanggan.index')"
         back-label="Kembali ke Data Pelanggan"
     />
