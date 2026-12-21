@@ -96,6 +96,10 @@ class PengingatController extends Controller
             return back()->with('error', 'Tagihan ini sudah lunas, tidak perlu dikirim pengingat.');
         }
 
+        if (blank($tagihan->pelanggan->no_hp)) {
+            return back()->with('error', 'Nomor HP pelanggan ini belum diisi. Lengkapi di menu Data Pelanggan terlebih dahulu.');
+        }
+
         // Cegah pencatatan ganda jika admin tidak sengaja klik 2x dalam 1 menit
         $baruDikirim = Pengingat::where('id_tagihan', $tagihan->id)
             ->where('tanggal_kirim', '>=', now()->subMinute())
