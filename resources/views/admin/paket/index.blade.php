@@ -29,7 +29,7 @@
                     @forelse ($pakets as $paket)
                         <tr class="hover:bg-slate-50/75 transition">
                             <td class="px-5 py-3.5 font-medium text-slate-900">{{ $paket->nama_paket }}</td>
-                            <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">{{ $paket->kecepatan_mbps }} Mbps</td>
+                            <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">{{ $paket->kecepatan_label }}</td>
                             <td class="px-5 py-3.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                                 Rp{{ number_format($paket->tarif_standar, 0, ',', '.') }}
                             </td>

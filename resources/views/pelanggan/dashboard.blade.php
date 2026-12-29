@@ -25,7 +25,7 @@
                 <div>
                     <p class="text-xs text-slate-500">Paket Internet</p>
                     <p class="mt-0.5 font-medium text-slate-900">
-                        {{ $pelanggan->paket->nama_paket }} ({{ $pelanggan->paket->kecepatan_mbps }} Mbps)
+                        {{ $pelanggan->paket->nama_paket }} ({{ $pelanggan->paket->kecepatan_label }})
                     </p>
                 </div>
                 <div>

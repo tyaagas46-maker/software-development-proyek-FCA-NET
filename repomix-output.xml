@@ -40,6 +40,26 @@ The content is organized as follows:
 </file_summary>
 
 <directory_structure>
+_Notes/
+  database/
+    fca_net.sql
+    initmysql.sql
+    initpostgre.sql
+  Storage/
+    1_KarangPakis2026-5.csv
+    2_KarangPakis2026-21.csv
+    3_Dayu2026-5.csv
+    4_Dayu2026-21.csv
+    5_Sanggrahan2026-5.csv
+    6_Sanggrahan2026-21.csv
+    7_MojoKambang2026-5.csv
+    8_MojoKambang2026-21.csv
+    9_Norjo2026-21.csv
+  backend-developer.md
+  frontend-developer.md
+  project-manager.md
+  README.md
+  testdata.md
 app/
   Console/
     Commands/
@@ -105,12 +125,17 @@ database/
     2026_12_09_220750_create_pembayaran_table.php
     2026_12_09_220754_create_pengingat_table.php
     2026_12_20_102515_make_no_hp_nullable_in_pelanggan_table.php
+    2026_12_28_231629_add_kode_aktivasi_to_pelanggan_table.php
   seeders/
     DatabaseSeeder.php
     PaketSeeder.php
     PelangganSeeder.php
     UserSeeder.php
   .gitignore
+lang/
+  id/
+    auth.php
+    pagination.php
 public/
   .htaccess
   favicon.ico
@@ -191,7 +216,11 @@ storage/
     .gitignore
 tests/
   Feature/
+    AdminCrudAndBillingTest.php
+    AuthAndRoleTest.php
     ExampleTest.php
+    ImportCsvTest.php
+    LoginPelangganTest.php
   Unit/
     ExampleTest.php
   TestCase.php
@@ -206,12 +235,1530 @@ CLAUDE.md
 composer.json
 package.json
 phpunit.xml
+README_LARAVEL.md
 README.md
 vite.config.js
 </directory_structure>
 
 <files>
 This section contains the contents of the repository's files.
+
+<file path="database/migrations/2026_12_28_231629_add_kode_aktivasi_to_pelanggan_table.php">
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('pelanggan', function (Blueprint $table) {
+            $table->string('kode_aktivasi', 20)->nullable()->after('siklus_tagihan');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('pelanggan', function (Blueprint $table) {
+            $table->dropColumn('kode_aktivasi');
+        });
+    }
+};
+</file>
+
+<file path="lang/id/auth.php">
+<?php
+
+return [
+    'failed' => 'Kredensial tersebut tidak cocok dengan data kami.',
+    'password' => 'Kata sandi yang diberikan tidak sesuai.',
+    'throttle' => 'Terlalu banyak percobaan. Silakan coba lagi dalam :seconds detik.',
+];
+</file>
+
+<file path="lang/id/pagination.php">
+<?php
+
+return [
+    'previous' => '&laquo; Sebelumnya',
+    'next' => 'Berikutnya &raquo;',
+];
+</file>
+
+<file path="tests/Feature/AdminCrudAndBillingTest.php">
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Paket;
+use App\Models\Pelanggan;
+use App\Models\Pembayaran;
+use App\Models\Tagihan;
+use App\Models\User;
+use App\Services\TagihanGeneratorService;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class AdminCrudAndBillingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function buatAdmin(): User
+    {
+        return User::create([
+            'nama' => 'Admin FCA',
+            'username' => 'admin',
+            'password' => Hash::make('password'),
+            'role' => 'admin',
+        ]);
+    }
+
+    private function buatPaket(): Paket
+    {
+        return Paket::create([
+            'nama_paket' => 'Paket 25/35 Mbps',
+            'kecepatan_mbps' => '25/35',
+            'tarif_standar' => 130000,
+        ]);
+    }
+
+    public function test_crud_paket_dan_cegah_hapus_jika_dipakai(): void
+    {
+        $admin = $this->buatAdmin();
+
+        $this->actingAs($admin)
+            ->post(route('admin.paket.store'), [
+                'nama_paket' => 'Paket Hemat',
+                'kecepatan_mbps' => '15/25',
+                'tarif_standar' => 100000,
+            ])
+            ->assertRedirect(route('admin.paket.index'));
+
+        $paket = Paket::where('kecepatan_mbps', '15/25')->firstOrFail();
+
+        $this->actingAs($admin)
+            ->put(route('admin.paket.update', $paket), [
+                'nama_paket' => 'Paket Hemat Plus',
+                'kecepatan_mbps' => '15/25',
+                'tarif_standar' => 110000,
+            ])
+            ->assertRedirect(route('admin.paket.index'));
+
+        $this->assertDatabaseHas('paket', ['id' => $paket->id, 'tarif_standar' => 110000]);
+
+        Pelanggan::create([
+            'nama' => 'Pelanggan Paket',
+            'no_hp' => null,
+            'alamat' => 'Karang Pakis',
+            'id_paket' => $paket->id,
+            'status' => 'aktif',
+            'siklus_tagihan' => 5,
+        ]);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.paket.destroy', $paket))
+            ->assertRedirect(route('admin.paket.index'))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('paket', ['id' => $paket->id]);
+    }
+
+    public function test_pelanggan_no_hp_nullable_dan_wajib_jika_punya_akun(): void
+    {
+        $admin = $this->buatAdmin();
+        $paket = $this->buatPaket();
+
+        // Create tanpa no_hp berhasil
+        $this->actingAs($admin)
+            ->post(route('admin.pelanggan.store'), [
+                'nama' => 'Impor Tanpa HP',
+                'no_hp' => '',
+                'alamat' => 'Sanggrahan',
+                'id_paket' => $paket->id,
+                'status' => 'aktif',
+                'siklus_tagihan' => 5,
+            ])
+            ->assertRedirect(route('admin.pelanggan.index'));
+
+        $tanpaHp = Pelanggan::where('nama', 'Impor Tanpa HP')->firstOrFail();
+        $this->assertNull($tanpaHp->no_hp);
+        $this->assertNotNull($tanpaHp->kode_aktivasi);
+
+        // Update tanpa no_hp tetap berhasil untuk pelanggan belum punya akun
+        $this->actingAs($admin)
+            ->put(route('admin.pelanggan.update', $tanpaHp), [
+                'nama' => 'Impor Tanpa HP Revisi',
+                'no_hp' => '',
+                'alamat' => 'Sanggrahan Lor',
+                'id_paket' => $paket->id,
+                'status' => 'aktif',
+                'siklus_tagihan' => 21,
+            ])
+            ->assertRedirect(route('admin.pelanggan.index'));
+
+        $this->assertDatabaseHas('pelanggan', ['id' => $tanpaHp->id, 'nama' => 'Impor Tanpa HP Revisi', 'no_hp' => null]);
+
+        // Pelanggan yang sudah punya akun portal tidak boleh dikosongkan no_hp-nya
+        $user = User::create([
+            'nama' => 'User Portal',
+            'username' => '081200001111',
+            'password' => Hash::make('password'),
+            'role' => 'pelanggan',
+        ]);
+        $punyaAkun = Pelanggan::create([
+            'id_user' => $user->id,
+            'nama' => 'User Portal',
+            'no_hp' => '081200001111',
+            'alamat' => 'Dayu',
+            'id_paket' => $paket->id,
+            'status' => 'aktif',
+            'siklus_tagihan' => 5,
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.pelanggan.update', $punyaAkun), [
+                'nama' => 'User Portal Baru',
+                'no_hp' => '',
+                'alamat' => 'Dayu',
+                'id_paket' => $paket->id,
+                'status' => 'aktif',
+                'siklus_tagihan' => 5,
+            ])
+            ->assertSessionHasErrors('no_hp');
+
+        $this->assertSame('081200001111', $user->fresh()->username);
+    }
+
+    public function test_generate_tagihan_idempotent_dan_pembayaran_batal(): void
+    {
+        $admin = $this->buatAdmin();
+        $paket = $this->buatPaket();
+        $pelanggan = Pelanggan::create([
+            'nama' => 'Budi',
+            'no_hp' => '081233334444',
+            'alamat' => 'Dayu',
+            'id_paket' => $paket->id,
+            'status' => 'aktif',
+            'siklus_tagihan' => 5,
+        ]);
+
+        $generator = app(TagihanGeneratorService::class);
+        $hasil1 = $generator->generateUntukPeriode('2026-12');
+        $hasil2 = $generator->generateUntukPeriode('2026-12');
+
+        $this->assertSame(1, $hasil1['dibuat']);
+        $this->assertSame(0, $hasil2['dibuat']);
+        $this->assertSame(1, $hasil2['dilewati']);
+
+        $tagihan = Tagihan::where('id_pelanggan', $pelanggan->id)->firstOrFail();
+
+        // Bayar penuh
+        $this->actingAs($admin)
+            ->post(route('admin.pembayaran.store', $tagihan), [
+                'jumlah_bayar' => 130000,
+                'metode' => 'tunai',
+                'tanggal_bayar' => now()->toDateString(),
+            ])
+            ->assertRedirect(route('admin.tagihan.show', $tagihan));
+
+        $this->assertSame('lunas', $tagihan->fresh()->status_kode);
+
+        // Batalkan pembayaran
+        $bayar = Pembayaran::where('id_tagihan', $tagihan->id)->firstOrFail();
+        $this->actingAs($admin)
+            ->patch(route('admin.pembayaran.batal', $bayar), [
+                'alasan_batal' => 'Salah catat nominal',
+            ])
+            ->assertRedirect(route('admin.tagihan.show', $tagihan));
+
+        $this->assertTrue($bayar->fresh()->isDibatalkan());
+        $this->assertSame(0, $tagihan->fresh()->total_terbayar);
+    }
+
+    public function test_isolasi_akses_tagihan_antar_pelanggan(): void
+    {
+        $paket = $this->buatPaket();
+        $userA = User::create(['nama' => 'A', 'username' => '081111111111', 'password' => Hash::make('x'), 'role' => 'pelanggan']);
+        $userB = User::create(['nama' => 'B', 'username' => '082222222222', 'password' => Hash::make('x'), 'role' => 'pelanggan']);
+
+        $pelA = Pelanggan::create(['id_user' => $userA->id, 'nama' => 'A', 'no_hp' => '081111111111', 'alamat' => 'D1', 'id_paket' => $paket->id, 'status' => 'aktif', 'siklus_tagihan' => 5]);
+        Pelanggan::create(['id_user' => $userB->id, 'nama' => 'B', 'no_hp' => '082222222222', 'alamat' => 'D2', 'id_paket' => $paket->id, 'status' => 'aktif', 'siklus_tagihan' => 5]);
+
+        $tagihanA = Tagihan::create([
+            'id_pelanggan' => $pelA->id,
+            'periode' => '2026-12',
+            'jumlah_tagihan' => 130000,
+            'jatuh_tempo' => '2026-12-05',
+        ]);
+
+        $this->actingAs($userB)
+            ->get(route('pelanggan.tagihan.show', $tagihanA))
+            ->assertForbidden();
+
+        $this->actingAs($userA)
+            ->get(route('pelanggan.tagihan.show', $tagihanA))
+            ->assertOk();
+    }
+
+    public function test_dashboard_link_pengingat_dan_date_overflow_pelanggan(): void
+    {
+        $admin = $this->buatAdmin();
+        $paket = $this->buatPaket();
+        $pel = Pelanggan::create([
+            'nama' => 'Pelanggan Uji',
+            'no_hp' => '081255556666',
+            'alamat' => 'Dayu',
+            'id_paket' => $paket->id,
+            'status' => 'aktif',
+            'siklus_tagihan' => 5,
+        ]);
+
+        Tagihan::create([
+            'id_pelanggan' => $pel->id,
+            'periode' => '2026-01',
+            'jumlah_tagihan' => 130000,
+            'jatuh_tempo' => '2026-01-05',
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.dashboard'));
+        $response->assertOk();
+        $response->assertSee('status=menunggak&amp;periode=', false);
+
+        // Date overflow: 2027-03-31 dikurangi 11 bulan dari awal bulan harus 2026-04 (bukan 2026-05)
+        Carbon::setTestNow('2027-03-31 10:00:00');
+        try {
+            $userPel = User::create(['nama' => 'Uji Overflow', 'username' => '081255556667', 'password' => Hash::make('x'), 'role' => 'pelanggan']);
+            $pelOverflow = Pelanggan::create(['id_user' => $userPel->id, 'nama' => 'Uji Overflow', 'no_hp' => '081255556667', 'alamat' => 'Dayu', 'id_paket' => $paket->id, 'status' => 'aktif', 'siklus_tagihan' => 5]);
+            Tagihan::create(['id_pelanggan' => $pelOverflow->id, 'periode' => '2026-04', 'jumlah_tagihan' => 130000, 'jatuh_tempo' => '2026-04-05']);
+
+            $this->actingAs($userPel)
+                ->get(route('pelanggan.dashboard'))
+                ->assertOk()
+                ->assertSee('April 2026');
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_pengingat_json_dan_export_csv_aman(): void
+    {
+        $admin = $this->buatAdmin();
+        $paket = $this->buatPaket();
+
+        $tanpaHp = Pelanggan::create([
+            'nama' => '=SUM(1+1)',
+            'no_hp' => null,
+            'alamat' => 'Karang Pakis',
+            'id_paket' => $paket->id,
+            'status' => 'aktif',
+            'siklus_tagihan' => 5,
+        ]);
+        $denganHp = Pelanggan::create([
+            'nama' => 'Aman Pelanggan',
+            'no_hp' => '081234567899',
+            'alamat' => 'Dayu',
+            'id_paket' => $paket->id,
+            'status' => 'aktif',
+            'siklus_tagihan' => 21,
+        ]);
+
+        $tTanpaHp = Tagihan::create(['id_pelanggan' => $tanpaHp->id, 'periode' => now()->format('Y-m'), 'jumlah_tagihan' => 130000, 'jatuh_tempo' => now()->toDateString()]);
+        $tDenganHp = Tagihan::create(['id_pelanggan' => $denganHp->id, 'periode' => now()->format('Y-m'), 'jumlah_tagihan' => 130000, 'jatuh_tempo' => now()->toDateString()]);
+
+        $this->actingAs($admin)
+            ->postJson(route('admin.pengingat.kirim', $tTanpaHp))
+            ->assertStatus(422)
+            ->assertJson(['ok' => false]);
+
+        $this->actingAs($admin)
+            ->postJson(route('admin.pengingat.kirim', $tDenganHp))
+            ->assertOk()
+            ->assertJson(['ok' => true]);
+
+        $this->assertDatabaseHas('pengingat', ['id_tagihan' => $tDenganHp->id]);
+
+        // Export matriks menghormati filter dan menetralkan formula injection + menjaga 0 di depan no_hp
+        $csvResponse = $this->actingAs($admin)->get(route('admin.laporan.export-matriks', [
+            'tahun' => now()->year,
+            'siklus_tagihan' => 5,
+        ]));
+        $csvResponse->assertOk();
+        $csvContent = $csvResponse->streamedContent();
+        $this->assertStringContainsString("'=SUM(1+1)", $csvContent);
+        $this->assertStringNotContainsString('Aman Pelanggan', $csvContent);
+
+        $csvAll = $this->actingAs($admin)->get(route('admin.laporan.export-matriks', [
+            'tahun' => now()->year,
+        ]))->streamedContent();
+        $this->assertStringContainsString('=""081234567899""', $csvAll);
+    }
+}
+</file>
+
+<file path="tests/Feature/AuthAndRoleTest.php">
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Paket;
+use App\Models\Pelanggan;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class AuthAndRoleTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function buatPaket(): Paket
+    {
+        return Paket::create([
+            'nama_paket' => 'Paket 25/35 Mbps',
+            'kecepatan_mbps' => '25/35',
+            'tarif_standar' => 130000,
+        ]);
+    }
+
+    public function test_role_middleware_blocks_wrong_role(): void
+    {
+        $admin = User::create([
+            'nama' => 'Admin',
+            'username' => 'admin',
+            'password' => Hash::make('secret123'),
+            'role' => 'admin',
+        ]);
+
+        $pelangganUser = User::create([
+            'nama' => 'Pelanggan',
+            'username' => '081234567800',
+            'password' => Hash::make('secret123'),
+            'role' => 'pelanggan',
+        ]);
+
+        $this->actingAs($pelangganUser)
+            ->get(route('admin.dashboard'))
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->get(route('pelanggan.dashboard'))
+            ->assertForbidden();
+    }
+
+    public function test_registrasi_ditolak_tanpa_kode_aktivasi_valid(): void
+    {
+        $paket = $this->buatPaket();
+        Pelanggan::create([
+            'nama' => 'Budi Asli',
+            'no_hp' => '081299990001',
+            'alamat' => 'Karang Pakis',
+            'id_paket' => $paket->id,
+            'status' => 'aktif',
+            'siklus_tagihan' => 5,
+            'kode_aktivasi' => 'ABC234',
+        ]);
+
+        $this->post(route('register.process'), [
+            'no_hp' => '081299990001',
+            'kode_aktivasi' => 'SALAH1',
+            'password' => 'rahasia123',
+            'password_confirmation' => 'rahasia123',
+        ])->assertSessionHasErrors('kode_aktivasi');
+
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['username' => '081299990001']);
+    }
+
+    public function test_registrasi_valid_menggunakan_nama_pelanggan_dan_menghanguskan_kode(): void
+    {
+        $paket = $this->buatPaket();
+        $pelanggan = Pelanggan::create([
+            'nama' => 'Siti Resmi',
+            'no_hp' => '081299990002',
+            'alamat' => 'Dayu',
+            'id_paket' => $paket->id,
+            'status' => 'aktif',
+            'siklus_tagihan' => 21,
+            'kode_aktivasi' => 'XYZ789',
+        ]);
+
+        $this->post(route('register.process'), [
+            'nama' => 'Nama Palsu',
+            'no_hp' => '+62812-9999-0002',
+            'kode_aktivasi' => 'xyz789',
+            'password' => 'rahasia123',
+            'password_confirmation' => 'rahasia123',
+        ])->assertRedirect(route('pelanggan.dashboard'));
+
+        $this->assertAuthenticated();
+        $pelanggan->refresh();
+
+        $this->assertNotNull($pelanggan->id_user);
+        $this->assertNull($pelanggan->kode_aktivasi);
+        $this->assertSame('Siti Resmi', $pelanggan->user->nama);
+        $this->assertSame('081299990002', $pelanggan->user->username);
+    }
+
+    public function test_registrasi_ditolak_untuk_pelanggan_nonaktif_atau_sudah_terdaftar(): void
+    {
+        $paket = $this->buatPaket();
+        Pelanggan::create([
+            'nama' => 'Nonaktif',
+            'no_hp' => '081299990003',
+            'alamat' => 'Norjo',
+            'id_paket' => $paket->id,
+            'status' => 'nonaktif',
+            'siklus_tagihan' => 5,
+            'kode_aktivasi' => 'NON123',
+        ]);
+
+        $this->post(route('register.process'), [
+            'no_hp' => '081299990003',
+            'kode_aktivasi' => 'NON123',
+            'password' => 'rahasia123',
+            'password_confirmation' => 'rahasia123',
+        ])->assertSessionHasErrors('no_hp');
+
+        $this->assertGuest();
+
+        $existingUser = User::create([
+            'nama' => 'Sudah Ada',
+            'username' => '081299990004',
+            'password' => Hash::make('secret123'),
+            'role' => 'pelanggan',
+        ]);
+
+        Pelanggan::create([
+            'id_user' => $existingUser->id,
+            'nama' => 'Sudah Ada',
+            'no_hp' => '081299990004',
+            'alamat' => 'Norjo',
+            'id_paket' => $paket->id,
+            'status' => 'aktif',
+            'siklus_tagihan' => 5,
+            'kode_aktivasi' => 'DUP123',
+        ]);
+
+        $this->post(route('register.process'), [
+            'no_hp' => '081299990004',
+            'kode_aktivasi' => 'DUP123',
+            'password' => 'rahasia123',
+            'password_confirmation' => 'rahasia123',
+        ])->assertSessionHasErrors('no_hp');
+
+        $this->assertGuest();
+    }
+}
+</file>
+
+<file path="tests/Feature/ImportCsvTest.php">
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Pelanggan;
+use App\Models\Pembayaran;
+use App\Models\Tagihan;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class ImportCsvTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function buatAdmin(): User
+    {
+        return User::create([
+            'nama' => 'Admin',
+            'username' => 'admin',
+            'password' => Hash::make('password'),
+            'role' => 'admin',
+        ]);
+    }
+
+    public function test_dry_run_impor_semua_csv_storage(): void
+    {
+        $this->buatAdmin();
+
+        $this->artisan('impor:csv', [
+            'path' => base_path('_Notes/Storage'),
+            '--dry-run' => true,
+        ])->assertExitCode(0);
+
+        $this->assertDatabaseCount('pelanggan', 0);
+    }
+
+    public function test_impor_csv_menangani_semua_kasus_nyata_dan_rerun_tidak_menghidupkan_pembayaran_batal(): void
+    {
+        $this->buatAdmin();
+
+        $tmpDir = sys_get_temp_dir() . '/fcanet_csv_test_' . uniqid();
+        mkdir($tmpDir);
+        $csvFile = $tmpDir . '/1_KarangPakis2026-5.csv';
+
+        $content = implode("\n", [
+            'No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des',
+            '1,(dicoret),15-25,"110,000","110,000",,,,,,,,,,,',
+            '2,Arifin,15-25,"100,000",✓,Lunas 6 bln,tgl 21,,,,,,,,,',
+            '3,BudiPutus,25-35,"130,000","130,000",PTS,-,-,,,,,,,,',
+            '4,TanpaBulanan,,,"100,000","100,000","100,000",,,,,,,,,',
+            '5,Nanat,15-25,"100,000",-,-,-,-,"100,000",,,,,,,,',
+            '6,Guntur,15-25,"70,000","70,000","70,000",,"140,000","70,000",,,,,,,,',
+        ]);
+
+        file_put_contents($csvFile, $content);
+
+        try {
+            $this->artisan('impor:csv', ['path' => $csvFile])->assertExitCode(0);
+
+            // 1. (dicoret) dilewati
+            $this->assertDatabaseMissing('pelanggan', ['nama' => '(dicoret)']);
+
+            // 2. ✓ dianggap lunas penuh; "Lunas 6 bln" dan "tgl 21" tidak dicatat sebagai Rp6 / Rp21
+            $arifin = Pelanggan::where('nama', 'Arifin')->firstOrFail();
+            $this->assertSame(100000, Tagihan::where('id_pelanggan', $arifin->id)->where('periode', '2026-01')->first()->total_terbayar);
+            $this->assertSame(0, Tagihan::where('id_pelanggan', $arifin->id)->where('periode', '2026-02')->first()->total_terbayar);
+            $this->assertSame(0, Tagihan::where('id_pelanggan', $arifin->id)->where('periode', '2026-03')->first()->total_terbayar);
+
+            // 3. PTS -> pelanggan nonaktif & hanya tagihan sebelum bulan putus
+            $budi = Pelanggan::where('nama', 'BudiPutus')->firstOrFail();
+            $this->assertSame('nonaktif', $budi->status);
+            $this->assertSame(1, Tagihan::where('id_pelanggan', $budi->id)->count());
+
+            // 4. Bulanan kosong diinferensi dari riwayat pembayaran
+            $tanpaBulanan = Pelanggan::where('nama', 'TanpaBulanan')->firstOrFail();
+            $this->assertSame(100000, $tanpaBulanan->tarif_aktif);
+
+            // 5. Sel "-" tidak ditagih
+            $nanat = Pelanggan::where('nama', 'Nanat')->firstOrFail();
+            $this->assertDatabaseMissing('tagihan', ['id_pelanggan' => $nanat->id, 'periode' => '2026-01']);
+            $this->assertDatabaseHas('tagihan', ['id_pelanggan' => $nanat->id, 'periode' => '2026-05']);
+
+            // 6. Rapel 2 bulan (Mar kosong, Apr 140.000 dengan tarif 70.000) terbagi ke Mar & Apr
+            $guntur = Pelanggan::where('nama', 'Guntur')->firstOrFail();
+            $this->assertSame(70000, Tagihan::where('id_pelanggan', $guntur->id)->where('periode', '2026-03')->first()->total_terbayar);
+            $this->assertSame(70000, Tagihan::where('id_pelanggan', $guntur->id)->where('periode', '2026-04')->first()->total_terbayar);
+
+            // 7. Pembayaran yang dibatalkan admin tidak dihidupkan lagi saat re-run
+            $tagihanArifinJan = Tagihan::where('id_pelanggan', $arifin->id)->where('periode', '2026-01')->firstOrFail();
+            $pembayaranJan = Pembayaran::where('id_tagihan', $tagihanArifinJan->id)->firstOrFail();
+            $pembayaranJan->update(['dibatalkan_pada' => now()]);
+
+            $this->artisan('impor:csv', ['path' => $csvFile])->assertExitCode(0);
+            $this->assertSame(1, Pembayaran::where('id_tagihan', $tagihanArifinJan->id)->count());
+            $this->assertSame(0, $tagihanArifinJan->fresh()->total_terbayar);
+        } finally {
+            @unlink($csvFile);
+            @rmdir($tmpDir);
+        }
+    }
+}
+</file>
+
+<file path="tests/Feature/LoginPelangganTest.php">
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class LoginPelangganTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_akun_demo_pelanggan_terhubung_dengan_data_pelanggan(): void
+    {
+        $this->seed();
+
+        $response = $this->post('/login', [
+            'username' => '081234567890',
+            'password' => '12345678',
+        ]);
+
+        $response->assertRedirect(route('pelanggan.dashboard'));
+        $this->assertAuthenticated();
+
+        $dashboard = $this->get(route('pelanggan.dashboard'));
+
+        $dashboard->assertOk();
+        $dashboard->assertSee('Pelanggan Uji Coba');
+        $dashboard->assertDontSee('belum terhubung dengan data pelanggan FCA Net');
+    }
+}
+</file>
+
+<file path="README_LARAVEL.md">
+<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+
+<p align="center">
+<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
+<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
+<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
+<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
+</p>
+
+## About Laravel
+
+Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+
+- [Simple, fast routing engine](https://laravel.com/docs/routing).
+- [Powerful dependency injection container](https://laravel.com/docs/container).
+- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
+- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
+- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
+- [Robust background job processing](https://laravel.com/docs/queues).
+- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+
+Laravel is accessible, powerful, and provides tools required for large, robust applications.
+
+## Learning Laravel
+
+Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+
+In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+
+You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+
+## Agentic Development
+
+Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+
+```bash
+composer require laravel/boost --dev
+
+php artisan boost:install
+```
+
+Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+
+## Contributing
+
+Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+
+## Code of Conduct
+
+In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+
+## Security Vulnerabilities
+
+If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+
+## License
+
+The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+</file>
+
+<file path="_Notes/database/fca_net.sql">
+-- ARSIP RANCANGAN AWAL: Skema database ini sudah usang dan tidak dipakai aplikasi.
+-- Skema resmi yang berlaku ada di folder database/migrations/.
+
+CREATE DATABASE IF NOT EXISTS fcanetmy;
+USE fcanetmy;
+
+-- 1. Table: users
+CREATE TABLE users (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    nama       VARCHAR(100)               NOT NULL,
+    username   VARCHAR(50)                NOT NULL UNIQUE,
+    password   VARCHAR(255)               NOT NULL,  -- simpan hash, bukan plain text
+    role       ENUM('admin', 'pelanggan') NOT NULL DEFAULT 'pelanggan',
+    created_at TIMESTAMP                  NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- 2. Table: paket
+CREATE TABLE paket (
+    id             INT            AUTO_INCREMENT PRIMARY KEY,
+    nama_paket     VARCHAR(50)    NOT NULL,
+    kecepatan_mbps INT            NOT NULL CHECK (kecepatan_mbps > 0),
+    tarif_standar  DECIMAL(12, 2) NOT NULL CHECK (tarif_standar >= 0)
+) ENGINE=InnoDB;
+
+-- 3. Table: pelanggan
+CREATE TABLE pelanggan (
+    id           INT                       AUTO_INCREMENT PRIMARY KEY,
+    id_user      INT                       UNIQUE,
+    nama         VARCHAR(100)              NOT NULL,
+    no_hp        VARCHAR(20),
+    alamat       TEXT,
+    id_paket     INT                       NOT NULL,
+    tarif_khusus DECIMAL(12, 2)            CHECK (tarif_khusus >= 0),  -- NULL = pakai tarif_standar
+    status       ENUM('aktif', 'nonaktif') NOT NULL DEFAULT 'aktif',
+    CONSTRAINT fk_pelanggan_user  FOREIGN KEY (id_user)  REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT fk_pelanggan_paket FOREIGN KEY (id_paket) REFERENCES paket(id)
+) ENGINE=InnoDB;
+
+-- 4. Table: tagihan
+CREATE TABLE tagihan (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    id_pelanggan   INT NOT NULL,
+    periode        DATE NOT NULL,  -- isi tanggal 1 tiap bulan, mis. 2026-11-01
+    jumlah_tagihan DECIMAL(12, 2) NOT NULL CHECK (jumlah_tagihan >= 0),
+    jatuh_tempo    DATE NOT NULL,
+    status         ENUM('belum_bayar', 'kurang_bayar', 'lunas', 'menunggak') NOT NULL DEFAULT 'belum_bayar',
+    UNIQUE KEY uq_pelanggan_periode (id_pelanggan, periode),
+    CONSTRAINT fk_tagihan_pelanggan FOREIGN KEY (id_pelanggan) REFERENCES pelanggan(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 5. Table: pembayaran
+CREATE TABLE pembayaran (
+    id            INT                       AUTO_INCREMENT PRIMARY KEY,
+    id_tagihan    INT                       NOT NULL,
+    jumlah_bayar  DECIMAL(12, 2)            NOT NULL CHECK (jumlah_bayar > 0),
+    metode        ENUM('tunai', 'transfer') NOT NULL,
+    tanggal_bayar DATE                      NOT NULL DEFAULT (CURRENT_DATE),
+    catatan       TEXT,
+    dicatat_oleh  INT,
+    CONSTRAINT fk_pembayaran_tagihan FOREIGN KEY (id_tagihan)   REFERENCES tagihan(id) ON DELETE CASCADE,
+    CONSTRAINT fk_pembayaran_users   FOREIGN KEY (dicatat_oleh) REFERENCES users(id)   ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Indexes
+CREATE INDEX idx_tagihan_periode_status ON tagihan (periode, status);
+CREATE INDEX idx_pembayaran_tagihan     ON pembayaran (id_tagihan);
+
+
+-- Data Contoh --
+INSERT INTO paket (nama_paket, kecepatan_mbps, tarif_standar) VALUES
+    ('Paket 20/25', 20, 70000),
+    ('Paket 25/35', 25, 100000),
+    ('Paket 35/50', 35, 130000);
+
+
+-- Status Pembayaran Query --
+SELECT 
+    t.id, 
+    p.nama, 
+    t.periode, 
+    t.jumlah_tagihan,
+    COALESCE(SUM(b.jumlah_bayar), 0) AS total_bayar,
+    CASE
+        WHEN COALESCE(SUM(b.jumlah_bayar), 0) >= t.jumlah_tagihan THEN 'lunas'
+        WHEN COALESCE(SUM(b.jumlah_bayar), 0) > 0                 THEN 'kurang_bayar'
+        WHEN t.jatuh_tempo < CURRENT_DATE                         THEN 'menunggak'
+        ELSE 'belum_bayar'
+    END AS status_hitung
+FROM tagihan t
+JOIN pelanggan p ON p.id = t.id_pelanggan
+LEFT JOIN pembayaran b ON b.id_tagihan = t.id
+GROUP BY 
+    t.id, 
+    p.nama, 
+    t.periode, 
+    t.jumlah_tagihan, 
+    t.jatuh_tempo;
+</file>
+
+<file path="_Notes/database/initmysql.sql">
+-- ARSIP RANCANGAN AWAL: Skema database ini sudah usang dan tidak dipakai aplikasi.
+-- Skema resmi yang berlaku ada di folder database/migrations/.
+
+CREATE DATABASE IF NOT EXISTS fcanetmy;
+USE fcanetmy;
+
+-- 1. Table: users
+CREATE TABLE users (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    nama       VARCHAR(100)               NOT NULL,
+    username   VARCHAR(50)                NOT NULL UNIQUE,
+    password   VARCHAR(255)               NOT NULL,  -- simpan hash, bukan plain text
+    role       ENUM('admin', 'pelanggan') NOT NULL DEFAULT 'pelanggan',
+    created_at TIMESTAMP                  NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- 2. Table: paket
+CREATE TABLE paket (
+    id             INT            AUTO_INCREMENT PRIMARY KEY,
+    nama_paket     VARCHAR(50)    NOT NULL,
+    kecepatan_mbps INT            NOT NULL CHECK (kecepatan_mbps > 0),
+    tarif_standar  DECIMAL(12, 2) NOT NULL CHECK (tarif_standar >= 0)
+) ENGINE=InnoDB;
+
+-- 3. Table: pelanggan
+CREATE TABLE pelanggan (
+    id           INT                       AUTO_INCREMENT PRIMARY KEY,
+    id_user      INT                       UNIQUE,
+    nama         VARCHAR(100)              NOT NULL,
+    no_hp        VARCHAR(20),
+    alamat       TEXT,
+    id_paket     INT                       NOT NULL,
+    tarif_khusus DECIMAL(12, 2)            CHECK (tarif_khusus >= 0),  -- NULL = pakai tarif_standar
+    status       ENUM('aktif', 'nonaktif') NOT NULL DEFAULT 'aktif',
+    CONSTRAINT fk_pelanggan_user  FOREIGN KEY (id_user)  REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT fk_pelanggan_paket FOREIGN KEY (id_paket) REFERENCES paket(id)
+) ENGINE=InnoDB;
+
+-- 4. Table: tagihan
+CREATE TABLE tagihan (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    id_pelanggan   INT NOT NULL,
+    periode        DATE NOT NULL,  -- isi tanggal 1 tiap bulan, mis. 2026-11-01
+    jumlah_tagihan DECIMAL(12, 2) NOT NULL CHECK (jumlah_tagihan >= 0),
+    jatuh_tempo    DATE NOT NULL,
+    status         ENUM('belum_bayar', 'kurang_bayar', 'lunas', 'menunggak') NOT NULL DEFAULT 'belum_bayar',
+    UNIQUE KEY uq_pelanggan_periode (id_pelanggan, periode),
+    CONSTRAINT fk_tagihan_pelanggan FOREIGN KEY (id_pelanggan) REFERENCES pelanggan(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 5. Table: pembayaran
+CREATE TABLE pembayaran (
+    id            INT                       AUTO_INCREMENT PRIMARY KEY,
+    id_tagihan    INT                       NOT NULL,
+    jumlah_bayar  DECIMAL(12, 2)            NOT NULL CHECK (jumlah_bayar > 0),
+    metode        ENUM('tunai', 'transfer') NOT NULL,
+    tanggal_bayar DATE                      NOT NULL DEFAULT (CURRENT_DATE),
+    catatan       TEXT,
+    dicatat_oleh  INT,
+    CONSTRAINT fk_pembayaran_tagihan FOREIGN KEY (id_tagihan)   REFERENCES tagihan(id) ON DELETE CASCADE,
+    CONSTRAINT fk_pembayaran_users   FOREIGN KEY (dicatat_oleh) REFERENCES users(id)   ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Indexes
+CREATE INDEX idx_tagihan_periode_status ON tagihan (periode, status);
+CREATE INDEX idx_pembayaran_tagihan     ON pembayaran (id_tagihan);
+
+
+-- Data Contoh --
+INSERT INTO paket (nama_paket, kecepatan_mbps, tarif_standar) VALUES
+    ('Paket 20/25', 20, 70000),
+    ('Paket 25/35', 25, 100000),
+    ('Paket 35/50', 35, 130000);
+
+
+-- Status Pembayaran Query --
+SELECT 
+    t.id, 
+    p.nama, 
+    t.periode, 
+    t.jumlah_tagihan,
+    COALESCE(SUM(b.jumlah_bayar), 0) AS total_bayar,
+    CASE
+        WHEN COALESCE(SUM(b.jumlah_bayar), 0) >= t.jumlah_tagihan THEN 'lunas'
+        WHEN COALESCE(SUM(b.jumlah_bayar), 0) > 0                 THEN 'kurang_bayar'
+        WHEN t.jatuh_tempo < CURRENT_DATE                         THEN 'menunggak'
+        ELSE 'belum_bayar'
+    END AS status_hitung
+FROM tagihan t
+JOIN pelanggan p ON p.id = t.id_pelanggan
+LEFT JOIN pembayaran b ON b.id_tagihan = t.id
+GROUP BY 
+    t.id, 
+    p.nama, 
+    t.periode, 
+    t.jumlah_tagihan, 
+    t.jatuh_tempo;
+</file>
+
+<file path="_Notes/database/initpostgre.sql">
+-- ARSIP RANCANGAN AWAL: Skema database ini sudah usang dan tidak dipakai aplikasi.
+-- Skema resmi yang berlaku ada di folder database/migrations/.
+
+-- Active: 1793625810291@@127.0.0.1@5432@fcanet
+CREATE DATABASE fcanet;
+
+-- Tipe enum (pengganti ENUM di MySQL)
+CREATE TYPE role_user        AS ENUM ('admin', 'pelanggan');
+CREATE TYPE status_pelanggan AS ENUM ('aktif', 'nonaktif');
+CREATE TYPE status_tagihan   AS ENUM ('belum_bayar', 'kurang_bayar', 'lunas', 'menunggak');
+CREATE TYPE metode_bayar     AS ENUM ('tunai', 'transfer');
+
+CREATE TABLE users (
+    id         INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nama       VARCHAR(100) NOT NULL,
+    username   VARCHAR(50)  NOT NULL UNIQUE,
+    password   VARCHAR(255) NOT NULL,          -- simpan hash, bukan plain text
+    role       role_user    NOT NULL DEFAULT 'pelanggan',
+    created_at TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+CREATE TABLE paket (
+    id             INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nama_paket     VARCHAR(50)   NOT NULL,
+    kecepatan_mbps INT           NOT NULL CHECK (kecepatan_mbps > 0),
+    tarif_standar  NUMERIC(12,2) NOT NULL CHECK (tarif_standar >= 0)
+);
+
+CREATE TABLE pelanggan (
+    id           INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_user      INT UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+    nama         VARCHAR(100) NOT NULL,
+    no_hp        VARCHAR(20),
+    alamat       TEXT,
+    id_paket     INT NOT NULL REFERENCES paket(id),
+    tarif_khusus NUMERIC(12,2) CHECK (tarif_khusus >= 0),  -- NULL = pakai tarif_standar
+    status       status_pelanggan NOT NULL DEFAULT 'aktif'
+);
+
+CREATE TABLE tagihan (
+    id             INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_pelanggan   INT NOT NULL REFERENCES pelanggan(id) ON DELETE CASCADE,
+    periode        DATE NOT NULL,              -- isi tanggal 1 tiap bulan, mis. 2026-11-01
+    jumlah_tagihan NUMERIC(12,2) NOT NULL CHECK (jumlah_tagihan >= 0),
+    jatuh_tempo    DATE NOT NULL,
+    status         status_tagihan NOT NULL DEFAULT 'belum_bayar',
+    UNIQUE (id_pelanggan, periode)             -- cegah tagihan ganda per bulan
+);
+
+CREATE TABLE pembayaran (
+    id            INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_tagihan    INT NOT NULL REFERENCES tagihan(id) ON DELETE CASCADE,
+    jumlah_bayar  NUMERIC(12,2) NOT NULL CHECK (jumlah_bayar > 0),
+    metode        metode_bayar  NOT NULL,
+    tanggal_bayar DATE NOT NULL DEFAULT CURRENT_DATE,
+    catatan       TEXT,
+    dicatat_oleh  INT REFERENCES users(id)
+);
+
+CREATE INDEX idx_tagihan_periode_status ON tagihan (periode, status);
+CREATE INDEX idx_pembayaran_tagihan     ON pembayaran (id_tagihan);
+
+
+-- Data Contoh --
+INSERT INTO paket (nama_paket, kecepatan_mbps, tarif_standar) VALUES
+    ('Paket 20/25', 20, 70000),
+    ('Paket 25/35', 25, 100000),
+    ('Paket 35/50', 35, 130000);
+
+
+-- Status Pembayaran --
+SELECT t.id, p.nama, t.periode, t.jumlah_tagihan,
+    COALESCE(SUM(b.jumlah_bayar), 0) AS total_bayar,
+    CASE
+        WHEN COALESCE(SUM(b.jumlah_bayar),0) >= t.jumlah_tagihan THEN 'lunas'
+        WHEN COALESCE(SUM(b.jumlah_bayar),0) > 0                 THEN 'kurang_bayar'
+        WHEN t.jatuh_tempo < CURRENT_DATE                        THEN 'menunggak'
+        ELSE 'belum_bayar'
+    END AS status_hitung
+FROM tagihan t
+JOIN pelanggan p ON p.id = t.id_pelanggan
+LEFT JOIN pembayaran b ON b.id_tagihan = t.id
+GROUP BY t.id, p.nama;
+</file>
+
+<file path="_Notes/Storage/1_KarangPakis2026-5.csv">
+No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des
+1,To Iwak,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+2,Paimo,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",,,,,
+3,Putra,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+4,Wahyu,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+5,Heru,25-35,"130,000","110,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+6,Kasemi,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+7,Pabrik,15-25,"100,000","100,000","100,000","100,000","100,000","110,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+8,Buk Cin,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+9,Guntur,15-25,"70,000","70,000","70,000",,"140,000","70,000","70,000","70,000","70,000","70,000","70,000","70,000","70,000"
+10,Lastri,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",,-,
+11,Kamto,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+12,Latok,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+13,Siti,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+14,Gendis,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+15,Ilham,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+16,H. Sumarto,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+17,Diana,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+18,Sarpin,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+19,Ressa,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+20,Karnoko,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","110,000","110,000","110,000"
+21,Kessy,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+22,Agam,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+23,Warsih,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+24,Barso,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+25,Dani,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+26,Pii,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+27,Kotul,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+28,Bretos,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+29,Rt. Arifin,15-25,"110,000","110,000","110,000","110,000","110,000","110,000",,,,,,,
+30,Alfino,25-35,"130,000","130,000","130,000","130,000","130,000","130,000",,,,,,,
+31,Rossi,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+32,Rahmat,25-35,"120,000","120,000","120,000","120,000","120,000","120,000","120,000","120,000","120,000","120,000","120,000",,
+33,Ida / Punk,15-25,"110,000","110,000","110,000","110,000","110,000","130,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+34,Gamang,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","100,000","130,000"
+35,Andri,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","130,000","110,000","110,000","110,000","110,000","110,000","110,000"
+36,Sundari RT,25-35,"130,000",,"130,000","130,000","130,000",,"130,000","130,000","130,000","100,000",,,
+37,Suni,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+38,Imam - PKS Lor,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+39,Bayan Elsa,25-35,"130,000","130,000","130,000","130,000","130,000","130,000",,,,,,,
+40,Kevin,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+41,Primundari,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",,,
+42,Argo Lor,25-35,"120,000","120,000","120,000","120,000","120,000","120,000","120,000","120,000","120,000","120,000","120,000","120,000",
+43,Mujiati,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",,,,,
+44,Lana Lani,25-35,"130,000","130,000","130,000","130,000",,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+45,(dicoret),15-25,"110,000",,,,,,,,,,,,
+46,Sarpik,15-25,"100,000",-,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",,
+47,Nanat,15-25,"100,000",-,-,-,-,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+48,(dicoret),15-25,"110,000",-,,,,,-,"110,000","110,000",,,,
+49,Bayan Elsa II,15-25,"80,000",,,,,,-,"80,000",,,,,
+50,P. Joko,15-25,"110,000",,,,,,-,,,,,,
+</file>
+
+<file path="_Notes/Storage/2_KarangPakis2026-21.csv">
+No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des
+1,Sandika,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000",-,"200,000",,,,
+2,Juki,,,"100,000","100,000","100,000","100,000","100,000",,,,,"200,000","100,000",
+3,Heri,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","100,000",
+4,Toyo,15-25,"75,000","75,000","75,000","75,000","75,000","75,000","75,000","75,000","75,000","75,000","75,000","75,000",
+5,Mbak Mut,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+6,Imam,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+7,Alif,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",,,,
+8,Mak Sumi,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",,,,
+9,Bonap,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+10,Dayum,,"50,000","50,000","50,000","50,000","50,000","50,000","50,000","50,000","50,000","50,000","50,000","50,000",
+11,San ndoweh,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+12,Porwaji,15-25,"80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000",,
+13,Titin,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+14,Iin,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+15,Tun Rujak,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+16,Bintang / Ane,15-25,"100,000","100,000","100,000","100,000","100,000",,"100,000","100,000",,,,,
+17,Feno wena,15-25,"110,000",-,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",,
+18,Sugiati,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000",-,,,,,
+19,Novan,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+20,Agus Kidul,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","150,000","150,000","150,000",
+21,Wahyu Siti,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+22,Anton / Amos,15-25,"110,000",-,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+23,Sudarmono,15-25,"100,000",-,-,-,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+24,Rasemi,15-25,"100,000",-,-,-,-,-,"100,000","100,000","100,000","100,000","110,000","110,000",
+25,Agus Pks Lor,15-25,"100,000",-,-,-,-,-,"100,000","100,000","100,000","100,000","100,000","100,000",
+26,P. Suparlan,25-35,"120,000",-,-,-,-,-,-,,,,,,
+27,Rizky,35-50,"170,000",-,-,-,-,-,-,"170,000","170,000","170,000","170,000","170,000",
+28,Arifin,,"40,000",✓,✓,✓,✓,✓,"110,000",-,-,,,,
+29,Alfino,25-35,"130,000",✓,✓,✓,✓,✓,"130,000","130,000","130,000","130,000","130,000","130,000",
+30,Niken,15-25,"110,000",-,-,-,-,-,-,-,-,"110,000","110,000","110,000",
+31,Dasar,15-25,"100,000",-,-,-,-,-,-,-,-,"100,000","100,000","100,000",
+32,Yunus,15-25,"110,000",-,-,-,-,-,-,-,-,-,,,
+33,Purnomo,25-35,"130,000",-,-,-,-,-,-,-,-,-,-,-,
+</file>
+
+<file path="_Notes/Storage/3_Dayu2026-5.csv">
+No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des
+1,Maulidia,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+2,Alfian,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",,,,,
+3,Sumadi,25-35,"130,000","130,000","130,000","130,000","130,000","140,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+4,Adi,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",,"230,000",,"260,000","130,000"
+5,Dimas,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+6,Silving,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",,,,
+7,Sulis,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","100,000"
+8,Teguh,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+9,Jamil,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","100,000","100,000","100,000","100,000"
+10,Huda Ragil,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+11,Juna Nur,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+12,Diah,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+13,Ade Rifai,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+14,Hasan,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+15,Potong Rambut,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+16,Mbak Rip,15-25,"110,000","110,000","110,000","110,000","110,000","110,000",,,,,,,
+17,Niti,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+18,Riati,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+19,Dimas II,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+20,Dewi,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+21,Alamin,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+22,Ismi,15-25,"80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000"
+23,Eli,15-25,"80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000"
+24,Lestari / Wina,15-25,"100,000",-,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+25,Rizky,15-25,"110,000",-,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+26,Emmy,25-35,"130,000",-,-,-,-,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+27,Ghonim,15-25,"100,000",-,-,-,-,-,"100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+28,Ambyan,15-25,"110,000",-,-,-,-,-,"110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+</file>
+
+<file path="_Notes/Storage/4_Dayu2026-21.csv">
+No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des
+1,San,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+2,Fuad,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+3,Umi,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+4,Bahrul,15-25,"100,000","100,000","90,000","90,000","90,000","90,000","90,000","90,000","90,000","90,000","90,000","90,000",
+5,Sulami,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+6,Bayu,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",,,,,
+7,Risa Toko,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+8,Indah Toko,25-35,"130,000",-,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+9,Arie Pande,15-25,"100,000",-,-,-,-,-,"100,000","100,000","100,000","100,000","100,000","100,000",
+10,Erma,15-25,"110,000",-,-,-,-,"110,000","100,000","100,000","100,000","100,000","100,000","100,000",
+11,Rika,15-25,"110,000",-,-,-,-,-,-,-,"110,000","110,000","110,000","110,000",
+</file>
+
+<file path="_Notes/Storage/5_Sanggrahan2026-5.csv">
+No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des
+1,Umul,25-35,"130,000","250,000","130,000",,"260,000","130,000","130,000","130,000","130,000",,"260,000","130,000",
+2,Yuda,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","110,000","110,000","110,000","110,000"
+3,Jogo Tirto,,,,,,,,,,,,,,
+4,Anam / Kombi,25-35,"130,000",,,Lunas 6 bln,"130,000",,,,,,,,
+5,Fahmi,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+6,Fahrudin,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+7,Hono,15-25,"80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000",
+8,Silvi,25-35,"130,000","130,000",PTS,,,,,,,,,,
+9,Pak Gun Konter,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+10,Agus,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+11,Pak Ludi,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","110,000","110,000","110,000","110,000","130,000"
+12,Markus,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+13,Febri,25-35,"130,000","130,000","100,000","130,000","130,000","100,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+14,Gatut,25-35,"130,000","130,000",,Lunas 6 bln,"130,000",,"150,000","150,000","100,000","130,000","150,000","130,000","100,000"
+15,Fendok,25-35,"130,000",,,,,,,,,,,,
+16,Mei Astuti,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","130,000","130,000","110,000",
+17,Sukisno,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+18,Pak Tomo / kandang,35-50,"200,000","200,000","200,000","200,000","200,000","200,000","200,000","200,000","200,000","200,000","200,000","200,000","200,000"
+19,Endang,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",,"260,000"
+20,Sri / Maya,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+21,Muntamah,15-25,"110,000","110,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+22,(dicoret),15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",-,tgl 21,,,
+23,Rani,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+24,Marcella,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","110,000","110,000","110,000"
+25,Lely,15-25,"110,000",-,-,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+26,P. Tomo Rumah,35-50,"170,000",-,-,-,-,-,-,-,"170,000","170,000","170,000","170,000","170,000"
+27,Electronic,25-35,"130,000",-,-,-,-,-,-,-,,-,"130,000","130,000","130,000"
+</file>
+
+<file path="_Notes/Storage/6_Sanggrahan2026-21.csv">
+No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des
+1,Huri,15-25,"100,000","130,000","130,000","130,000","130,000","130,000","130,000","100,000","100,000","100,000","100,000","100,000",
+2,Ica,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","100,000","100,000","100,000","100,000",
+3,Ariweh,,,"130,000","130,000","130,000","130,000","130,000",,"260,000","130,000",putus,-,,
+4,Muriono,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+5,Mei,,,"100,000","100,000",,"200,000","100,000","100,000",,"200,000","100,000",,"100,000",
+6,Supri,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+7,Andika,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+8,Suko,15-25,"110,000","110,000","110,000","110,000","100,000","100,000","110,000","110,000","100,000","100,000","100,000","100,000",
+9,Sumali,,,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+10,Agung 1,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+11,Lontong / Ita,,,"130,000","130,000",,,,,,,,,,
+12,Nina / Meinina,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+13,Miko,25-35,"120,000","120,000","120,000","120,000","130,000","130,000","120,000","120,000","120,000","120,000","120,000","120,000",
+14,Siti walayo,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","120,000",
+15,Afdani,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+16,Edi,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+17,Rakiyem,,,,"200,000",,"200,000",,"200,000","100,000","100,000","100,000","100,000","100,000",
+18,Sutrisno,,,"110,000","110,000","110,000","110,000","110,000","110,000","100,000","100,000","100,000","100,000","100,000",
+19,Deva,,,"130,000","130,000","130,000","130,000","130,000","130,000",,"130,000","130,000","130,000","130,000",
+20,Anam,,,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","100,000","100,000","100,000",
+21,Agung 2,,,"130,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",,"200,000",
+22,Budi,,,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+23,Santi,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+24,Aimin,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+25,Debby,,,"160,000","130,000","130,000","130,000","100,000","200,000","100,000",-,"200,000",,"200,000",
+26,Johan,,,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+27,Kuswanto,,,"130,000","130,000","130,000","130,000","130,000","130,000",putus,,,,,
+28,Agus Bakso,15-25,"110,000",,"260,000","110,000",,,"280,000",,,,,,
+29,Ana / Galang,15-25,"110,000",,-,"110,000","110,000","110,000","110,000","100,000","100,000","100,000","100,000",,
+30,Basori,15-25,"100,000",-,-,-,-,-,"100,000","100,000","100,000","100,000","100,000","100,000",
+31,Daniz / P. Lurah,25-35,"130,000",-,-,-,-,-,"130,000","130,000","130,000","130,000","130,000","130,000",
+32,Sugeng,15-25,"110,000",-,-,-,-,-,-,"110,000","110,000","110,000","110,000","110,000",
+33,Rasiman,15-25,"100,000",-,-,-,-,-,-,-,"100,000","100,000","100,000","100,000",
+34,Tomo Rumah 2,25-35,"130,000",-,-,-,-,-,-,-,-,"130,000","130,000","130,000",
+35,Suwoji,15-25,"110,000",-,-,-,-,-,-,-,-,"110,000","110,000","110,000",
+36,Khombali,15-25,"110,000",-,-,-,-,-,-,-,-,-,"110,000","110,000",
+37,Salis,15-25,"110,000",-,-,-,-,-,-,-,-,-,"110,000","110,000",
+</file>
+
+<file path="_Notes/Storage/7_MojoKambang2026-5.csv">
+No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des
+1,Pak Pendik,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+2,Ana,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+3,Slamet,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+4,Nur Kotep,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+5,Surat,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","100,000","100,000","100,000","110,000","100,000","100,000","100,000"
+6,Trisnawati,25-35,"130,000","130,000","130,000","130,000","130,000",PTS,-,-,,,,,
+7,Nikmah,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+8,Sulastri,15-25,"110,000","110,000","110,000","110,000","110,000",PTS,-,-,,,,,
+9,Widodo Jotengah,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+10,Lucka Haruka,,"160,000","160,000","160,000","160,000","160,000",PTS,-,-,,,,,
+11,Mekar Sari,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","110,000","110,000","110,000","110,000","110,000"
+12,Tutik / Gunari,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+13,Amel,15-25,"110,000","110,000",,,,,-,-,,,,,
+14,Lasemi,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000",,"200,000","110,000","110,000","110,000","110,000"
+15,Ganis,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+16,Agung,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000"
+17,Yulianto,,"160,000","160,000","160,000","160,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+18,Itak,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000"
+19,Anik,25-35,"130,000",-,-,-,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000"
+</file>
+
+<file path="_Notes/Storage/8_MojoKambang2026-21.csv">
+No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des
+1,Jumali,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+2,Sutrisno,,,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+3,Santoso,,,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+4,Bu Berty,,,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+5,Jumpo,,,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",,,
+6,Elen,,,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",,,
+7,Bu Pii,,,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+8,Andre,,,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+9,Santoto,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",-,
+10,Bu Siah,,,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",,,
+11,Sagiman,,,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+12,Sumiati,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+13,Huda,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+14,Soni,,,"130,000","130,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+15,Patemi,,,"110,000","110,000","100,000","120,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+16,Heni,,,"110,000","110,000","110,000","110,000","110,000","110,000","100,000","110,000","110,000","110,000","110,000",
+17,Yuyun,,,,,,,,,,,,,,
+18,Agung,,,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+19,Dela,,,,,,,,,,,,,,
+20,Sukarsih,,,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",,
+21,Kris kombi,,,,,,,,,,,,,,
+22,Bilal,15-25,"110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000","110,000",
+23,Anga,15-25,"110,000",,,"110,000",,,,,,,,,
+24,Yeti,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+25,Zana,15-25,"110,000",-,-,-,-,-,-,-,-,-,"110,000","110,000",
+</file>
+
+<file path="_Notes/Storage/9_Norjo2026-21.csv">
+No,Nama,Mbps,Bulanan,Jan,Feb,Mar,Apr,Mei,Jun,Jul,Agu,Sep,Okt,Nov,Des
+1,Agung / Blantik,,"150,000","150,000","150,000","150,000","150,000","150,000","150,000","150,000","150,000",-,-,-,-
+2,Pak Basit,,"160,000","100,000","100,000","100,000","100,000","100,000","100,000",,"200,000","100,000",,"150,000",
+3,Susiati,25-35,"130,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+4,Rofik,15-25,"100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+5,Ida / Samsul,25-35,"130,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+6,Enggal,25-35,"130,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+7,Suwayi,25-35,"130,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+8,Juwadi,,,"100,000","100,000","100,000","100,000",,"200,000",,"200,000","100,000",K. pono,"200,000",✓
+9,Selvi / Aziz,25-35,"130,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",-,
+10,Mustaqim,25-35,"130,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+11,Wulan,15-25,"80,000",,,,,,,,,,,,
+12,Luluk,15-25,"80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000","80,000",,"160,000",
+13,Ria,15-25,"110,000","100,000","100,000","100,000","100,000","50,000","150,000",,"200,000","100,000",,,
+14,Wati,15-25,"110,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+15,Ilham Wingki,25-35,"130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000","130,000",
+16,Minah,25-35,"130,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",
+17,Candra,25-35,"120,000","120,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000","100,000",,,
+</file>
+
+<file path="_Notes/backend-developer.md">
+# Backend Feature
+
+## Tentang File Ini
+File ini dibuat oleh Back-End Developer sebagai dokumentasi peran, 
+tanggung jawab, dan kontribusi dalam repository tim.
+
+## Peran: Back-End Developer
+
+### Deskripsi Peran
+Back-End Developer bertanggung jawab atas bagian server-side dari aplikasi.
+Fokus utamanya adalah membangun logika bisnis, memproses data, mengelola
+database, serta menyediakan API (*Application Programming Interface*) yang
+nantinya dikonsumsi oleh bagian front-end.
+
+### Tanggung Jawab
+1. **Membangun Logika Bisnis**: mengimplementasikan aturan dan proses
+   utama aplikasi di sisi server.
+2. **Mengelola Database**: mendesain skema database, serta memastikan
+   proses penyimpanan, pengambilan, dan pembaruan data berjalan aman
+   dan efisien.
+3. **Membuat API**: menyediakan endpoint yang dapat diakses oleh
+   front-end (misalnya REST API) untuk bertukar data.
+4. **Keamanan & Validasi Data**: memvalidasi input dari pengguna dan
+   mencegah potensi celah keamanan seperti SQL Injection.
+5. **Integrasi dengan Front-End**: berkoordinasi dengan Front-End
+   Developer agar data yang dikirim/diterima API sesuai kebutuhan.
+6. **Testing**: melakukan pengujian pada fitur backend sebelum digabungkan
+   ke branch utama.
+
+### Teknologi yang Digunakan
+- Bahasa/Runtime: Node.js / Python / Java / PHP
+- Framework: Express.js / Django / Spring Boot / Laravel
+- Database: MySQL / PostgreSQL / MongoDB
+- Testing: Postman / Jest
+
+### Kontribusi di Repository Ini
+- Membuat branch `feature-fauzi;` sesuai ketentuan tugas.
+- Membuat file `backend-feature.md`.
+- Melakukan commit dengan pesan yang jelas.
+- Mengajukan Pull Request ke branch `main` untuk digabungkan oleh anggota lain.
+
+### Workflow yang Diikuti
+clone repository → create branch → commit → push → pull request → review → merge
+
+*Assisted by Kimi*
+</file>
+
+<file path="_Notes/frontend-developer.md">
+# Front-End Developer
+
+## Informasi Anggota
+
+- **Nama:** Adetya Yanuarico
+- **NPM:** 2413020072
+- **Peran:** Front-End Developer
+- **Program Studi:** Teknik Informatika
+- **Mata Kuliah:** Software Development
+
+## Tentang Proyek
+
+FCA Net merupakan aplikasi berbasis web untuk membantu pengelolaan pelanggan WiFi lokal FCA Net di Karangpakis, meliputi data pelanggan, paket internet, tagihan, pembayaran, dan laporan.
+
+## Tanggung Jawab Front-End Developer
+
+Front-End Developer bertugas membuat tampilan aplikasi yang mudah digunakan, menarik, dan responsif, serta menghubungkannya dengan sistem Back-End.
+
+## Tugas Utama (Work Breakdown Structure)
+
+### 1. Analisis Kebutuhan Tampilan
+- **Pekerjaan:** Mengidentifikasi kebutuhan halaman dan fitur berdasarkan kebutuhan admin dan pelanggan.
+- **Output:** Daftar kebutuhan antarmuka.
+
+### 2. Perancangan UI/UX
+- **Pekerjaan:** Merancang tampilan login, dashboard, pelanggan, paket, tagihan, pembayaran, dan laporan.
+- **Output:** Rancangan antarmuka aplikasi.
+
+### 3. Pengembangan Halaman
+- **Pekerjaan:** Membuat halaman login, dashboard admin, data pelanggan, paket internet, tagihan, pembayaran, dan laporan.
+- **Output:** Halaman Front-End aplikasi FCA Net.
+
+### 4. Integrasi Sistem
+- **Pekerjaan:** Menghubungkan tampilan dengan API dan data dari Back-End Developer.
+- **Output:** Front-End yang terintegrasi dengan Back-End.
+
+### 5. Pengujian dan Perbaikan
+- **Pekerjaan:** Memeriksa tampilan, navigasi, formulir, dan fungsi halaman pada komputer maupun ponsel.
+- **Output:** Antarmuka yang berjalan dengan baik dan responsif.
+
+## Ruang Lingkup Pekerjaan
+
+Termasuk dalam pekerjaan Front-End Developer:
+
+- Halaman login admin dan pelanggan.
+- Dashboard admin dan pelanggan.
+- Tampilan data pelanggan, paket, dan tarif.
+- Tampilan tagihan dan pembayaran.
+- Rekap pembayaran dan laporan bulanan.
+- Tampilan pengingat tagihan melalui WhatsApp.
+- Navigasi dan desain responsif.
+- Integrasi tampilan dengan Back-End.
+
+## Teknologi yang Digunakan
+
+Teknologi Front-End mengikuti kesepakatan tim. Pengembangan dapat menggunakan HTML, CSS, dan JavaScript sesuai rancangan teknis proyek.
+
+## Tugas Bersama Seluruh Anggota
+
+### Pengujian Sistem
+- **Pekerjaan:** Menguji fungsi aplikasi dan memastikan fitur berjalan sesuai kebutuhan.
+- **Output:** Laporan pengujian sistem.
+
+### Presentasi
+- **Pekerjaan:** Menjelaskan dan mendemonstrasikan hasil pengembangan aplikasi.
+- **Output:** Presentasi proyek.
+
+## Hasil Akhir yang Diharapkan
+
+Menghasilkan tampilan aplikasi FCA Net yang mudah digunakan, responsif pada komputer dan ponsel, serta terintegrasi dengan sistem Back-End.
+</file>
+
+<file path="_Notes/project-manager.md">
+# Project Manager
+
+## Informasi Anggota
+
+- **Nama:** Agastya Sabira Anwar
+- **NPM:** 2413020091
+- **Peran:** Project Manager
+- **Program Studi:** Teknik Informatika, Fakultas Teknik dan Ilmu Komputer, Universitas Nusantara PGRI Kediri
+- **Mata Kuliah:** Software Development
+
+## Tentang Proyek
+
+**FCA Net** adalah aplikasi berbasis web berupa sistem informasi billing dan administrasi jaringan internet untuk digitalisasi pengelolaan pelanggan UMKM WiFi lokal FCA Net di Karangpakis.
+
+Aplikasi ini menggantikan pencatatan pembayaran manual pada buku tulis dengan sistem digital yang membuat tagihan bulanan otomatis, mencatat pembayaran, menandai tunggakan, mengirim pengingat tagihan melalui WhatsApp, dan menghasilkan laporan bulanan.
+
+## Tanggung Jawab Project Manager
+
+Project Manager bertanggung jawab merencanakan, mengoordinasikan, dan memastikan seluruh tahapan proyek berjalan sesuai jadwal, serta menjaga agar pekerjaan Front-End Developer dan Back-End Developer terhubung dengan baik.
+
+## Tugas Utama (Work Breakdown Structure)
+
+### 1. Studi Literatur
+- **Pekerjaan:** Mereview artikel jurnal tentang billing RT/RW Net dan digitalisasi pembayaran.
+- **Output:** Ringkasan dan analisis jurnal.
+
+### 2. Analisis Kebutuhan
+- **Pekerjaan:** Mengobservasi buku catatan pembayaran, mewawancarai pengelola WiFi FCA Net, dan menyusun kebutuhan fungsional serta non-fungsional sistem.
+- **Output:** Dokumen analisis kebutuhan.
+
+### 3. Perancangan Sistem
+- **Pekerjaan:** Menyusun arsitektur sistem (Client-Server dengan pola MVC) serta alur kerja dari pembuatan tagihan hingga pencatatan pembayaran dan laporan.
+- **Output:** Diagram arsitektur sistem.
+
+### 4. Integrasi Sistem
+- **Pekerjaan:** Menghubungkan frontend dan backend menjadi satu sistem yang utuh.
+- **Output:** Sistem terintegrasi.
+
+### 5. Dokumentasi
+- **Pekerjaan:** Menyusun dokumentasi penggunaan dan pengembangan aplikasi, termasuk user manual untuk pengelola.
+- **Output:** Dokumentasi proyek.
+
+## Tugas Bersama Seluruh Anggota
+
+### 6. Pengujian Sistem
+- **Pekerjaan:** Uji fungsi (black-box testing), validasi, dan impor data buku 2025 untuk memverifikasi status dan total tagihan.
+- **Output:** Laporan pengujian.
+
+### 7. Presentasi
+- **Pekerjaan:** Menjelaskan hasil proyek kepada dosen dan pengelola WiFi.
+- **Output:** Slide presentasi.
+
+
+## Ruang Lingkup Proyek
+
+**Termasuk dalam proyek:**
+- Administrasi pelanggan, paket, dan tarif
+- Tagihan bulanan otomatis (jatuh tempo tanggal 5 dan 21)
+- Pencatatan pembayaran tunai, transfer, dan sebagian
+- Pengingat tagihan melalui WhatsApp
+- Halaman cek tagihan dan riwayat bagi pelanggan
+- Dashboard dan laporan bulanan
+
+**Tidak termasuk dalam proyek:**
+- Monitoring perangkat jaringan
+- Pembatasan bandwidth otomatis
+- Pembayaran online melalui payment gateway
+</file>
+
+<file path="_Notes/README.md">
+# software-development-proyek-FCA-NET
+
+## FCA Net
+Sistem Informasi Billing dan Administrasi Jaringan Internet berbasis web untuk digitalisasi pengelolaan pelanggan UMKM WiFi lokal FCA Net di Karangpakis.
+
+Proyek mata kuliah Software Development - Teknik Informatika, Universitas Nusantara PGRI Kediri.
+
+## Latar Belakang
+FCA Net melayani sekitar 220 pelanggan, tetapi pembayaran (jatuh tempo tanggal 5 dan 21) masih dicatat manual di buku sehingga status lunas atau menunggak sulit dipastikan dan rekap memakan waktu. Aplikasi ini menggantikan pencatatan tersebut dengan sistem digital, tanpa mengubah layanan jaringan.
+
+## Fitur
+- Login admin dan pelanggan
+- Manajemen pelanggan, paket, dan tarif
+- Tagihan bulanan otomatis
+- Pencatatan pembayaran (tunai, transfer, sebagian) dan status lunas/kurang bayar/menunggak
+- Pengingat tagihan via WhatsApp
+- Cek tagihan dan riwayat pembayaran oleh pelanggan
+- Dashboard dan laporan bulanan
+
+## Teknologi
+- Client-Server dengan pola MVC
+- Database MySQL
+- Backend/frontend: HTML, CSS, dan JavaScript
+
+## Identitas Tim
+- Agastya Sabira Anwar	2413020091	Project Manager
+- Adetya Yanuarico	2413020072	Front-End Developer
+- Muhammad Fauzi Taufiqurahman	2413020083	Back-End Developer
+</file>
+
+<file path="_Notes/testdata.md">
+### Admin
+
+- admin
+- admin123
+
+---
+
+### User 1
+
+- 081234567890
+- 12345678
+</file>
 
 <file path="app/Console/Commands/GenerateTagihanBulanan.php">
 <?php
@@ -312,7 +1859,7 @@ class ImportDataBuku2025 extends Command
         $delimiter = substr_count($barisPertama, ';') > substr_count($barisPertama, ',') ? ';' : ',';
         rewind($handle);
 
-        $header = fgetcsv($handle, 0, $delimiter);
+        $header = fgetcsv($handle, 0, $delimiter, escape: '\\');
         if (! $header) {
             fclose($handle);
             $this->error('Header CSV tidak terbaca.');
@@ -337,7 +1884,7 @@ class ImportDataBuku2025 extends Command
 
         DB::beginTransaction();
         try {
-            while (($cols = fgetcsv($handle, 0, $delimiter)) !== false) {
+            while (($cols = fgetcsv($handle, 0, $delimiter, escape: '\\')) !== false) {
                 $barisKe++;
 
                 // Lewati baris kosong
@@ -356,11 +1903,11 @@ class ImportDataBuku2025 extends Command
                 $noHp = PhoneHelper::normalizeLoginIdentifier((string) $row['no_hp']);
                 $alamat = trim((string) $row['alamat']);
                 $paketKey = strtolower(str_replace([' ', 'mbps'], '', (string) $row['paket']));
-                $tarif = (int) preg_replace('/[^0-9]/', '', (string) $row['tarif']);
+                $tarif = $this->parseNominalUang((string) $row['tarif']);
                 $siklus = (int) trim((string) $row['siklus']);
 
-                if ($nama === '' || ! preg_match('/^08[0-9]{7,13}$/', $noHp)) {
-                    $this->warn("Baris {$barisKe} ({$nama}) dilewati: nama kosong atau nomor HP '{$row['no_hp']}' tidak valid.");
+                if ($nama === '' || str_contains(strtolower($nama), 'dicoret') || ! preg_match('/^08[0-9]{7,13}$/', $noHp)) {
+                    $this->warn("Baris {$barisKe} ({$nama}) dilewati: nama kosong/dicoret atau nomor HP '{$row['no_hp']}' tidak valid.");
                     $statistik['error']++;
                     continue;
                 }
@@ -401,11 +1948,16 @@ class ImportDataBuku2025 extends Command
                     }
 
                     $isi = trim((string) $row[$namaKolom]);
-                    $isiLower = strtolower($isi);
+                    $isiLower = mb_strtolower($isi);
 
-                    // Penanda jika pelanggan belum berlangganan pada bulan tersebut
-                    if (in_array($isiLower, ['skip', 'x', 'belum_pasang'], true)) {
+                    // Penanda jika pelanggan belum berlangganan / berhenti pada bulan tersebut
+                    if (in_array($isiLower, ['-', 'skip', 'x', 'belum_pasang'], true)) {
                         continue;
+                    }
+
+                    if (in_array($isiLower, ['pts', 'putus'], true)) {
+                        $pelanggan->update(['status' => 'nonaktif']);
+                        break;
                     }
 
                     $periode = sprintf('2025-%02d', $angkaBulan);
@@ -421,10 +1973,10 @@ class ImportDataBuku2025 extends Command
                     }
 
                     $parsed = $this->parsePembayaranSel($isi, $tagihan->jumlah_tagihan);
-                    if ($parsed['nominal'] > 0 && ! $tagihan->pembayaranAktif()->exists()) {
+                    if ($parsed['nominal'] > 0 && ! $tagihan->pembayaran()->exists()) {
                         Pembayaran::create([
                             'id_tagihan' => $tagihan->id,
-                            'jumlah_bayar' => min($parsed['nominal'], $tagihan->jumlah_tagihan),
+                            'jumlah_bayar' => $parsed['nominal'],
                             'metode' => $parsed['metode'],
                             'tanggal_bayar' => $jatuhTempo,
                             'catatan' => 'Impor data buku 2025',
@@ -459,29 +2011,41 @@ class ImportDataBuku2025 extends Command
     }
 
     /**
-     * Memaknai isi sel buku catatan 2025:
-     * - "" / "-" / "0" -> belum bayar (0)
-     * - "lunas" / "v" / "ok" -> bayar penuh tunai
-     * - "tf" / "lunas tf" -> bayar penuh transfer
-     * - "50000" / "50.000 tf" -> bayar sesuai nominal (tunai atau transfer)
+     * Memaknai isi sel buku catatan 2025 secara ketat.
      */
     private function parsePembayaranSel(string $isi, int $tarif): array
     {
-        $lower = strtolower(trim($isi));
+        $lower = mb_strtolower(trim($isi));
         $metode = (str_contains($lower, 'tf') || str_contains($lower, 'transfer'))
             ? 'transfer'
             : 'tunai';
 
-        $angka = (int) preg_replace('/[^0-9]/', '', $isi);
+        if (in_array($lower, ['lunas', 'tf', 'transfer', 'tunai', 'v', 'ok', 'ya', '✓', '✔', '☑'], true)) {
+            return ['nominal' => $tarif, 'metode' => $metode];
+        }
+
+        $angka = $this->parseNominalUang($isi);
         if ($angka > 0) {
             return ['nominal' => $angka, 'metode' => $metode];
         }
 
-        if (in_array($lower, ['lunas', 'tf', 'transfer', 'tunai', 'v', 'ok', 'ya'], true)) {
-            return ['nominal' => $tarif, 'metode' => $metode];
+        return ['nominal' => 0, 'metode' => $metode];
+    }
+
+    private function parseNominalUang(string $isi): int
+    {
+        $clean = mb_strtolower(trim($isi));
+        $clean = preg_replace('/\b(rp|lunas|transfer|tf|tunai)\b/u', '', $clean);
+        $clean = trim(str_replace('rp.', '', $clean));
+        $clean = preg_replace('/\s+/', '', $clean);
+
+        if ($clean === '' || ! preg_match('/^(\d{1,3}([.,]\d{3})+|\d+)$/', $clean)) {
+            return 0;
         }
 
-        return ['nominal' => 0, 'metode' => $metode];
+        $angka = (int) preg_replace('/[^0-9]/', '', $clean);
+
+        return $angka >= 1000 ? $angka : 0;
     }
 }
 </file>
@@ -545,9 +2109,11 @@ class ImportSemuaCsv extends Command
 
         $totalStat = [
             'pelanggan' => 0,
+            'pelanggan_nonaktif' => 0,
             'paket_baru' => 0,
             'tagihan' => 0,
             'pembayaran' => 0,
+            'rapel_dialokasikan' => 0,
             'lebih_bayar' => 0,
             'kurang_bayar' => 0,
             'dilewati' => 0,
@@ -584,9 +2150,11 @@ class ImportSemuaCsv extends Command
                 ['Metrik', 'Jumlah'],
                 [
                     ['Pelanggan diproses', $totalStat['pelanggan']],
+                    ['Pelanggan berstatus nonaktif (PTS/putus)', $totalStat['pelanggan_nonaktif']],
                     ['Paket baru otomatis dibuat', $totalStat['paket_baru']],
                     ['Tagihan baru dibuat', $totalStat['tagihan']],
                     ['Pembayaran dicatat', $totalStat['pembayaran']],
+                    ['Bulan rapel dialokasikan otomatis', $totalStat['rapel_dialokasikan']],
                     ['Kasus kurang bayar', $totalStat['kurang_bayar']],
                     ['Kasus bayar > bulanan (cek manual)', $totalStat['lebih_bayar']],
                     ['Baris/file dilewati', $totalStat['dilewati']],
@@ -594,12 +2162,12 @@ class ImportSemuaCsv extends Command
             );
 
             if (! empty($catatanCekManual)) {
-                $this->warn("\nDaftar transaksi untuk dicek manual (bayar melebihi bulanan / nama duplikat):");
-                foreach (array_slice($catatanCekManual, 0, 30) as $pesan) {
+                $this->warn("\nDaftar catatan untuk dicek manual (bayar lebih / teks tidak dikenal / nama duplikat / tarif inferensi):");
+                foreach (array_slice($catatanCekManual, 0, 40) as $pesan) {
                     $this->line(" - {$pesan}");
                 }
-                if (count($catatanCekManual) > 30) {
-                    $this->line(' ... dan ' . (count($catatanCekManual) - 30) . ' catatan lainnya.');
+                if (count($catatanCekManual) > 40) {
+                    $this->line(' ... dan ' . (count($catatanCekManual) - 40) . ' catatan lainnya.');
                 }
             }
 
@@ -633,7 +2201,7 @@ class ImportSemuaCsv extends Command
             $delimiter = substr_count($barisPertama, ';') > substr_count($barisPertama, ',') ? ';' : ',';
             rewind($handle);
 
-            $header = fgetcsv($handle, 0, $delimiter);
+            $header = fgetcsv($handle, 0, $delimiter, escape: '\\');
             if (! $header) {
                 return;
             }
@@ -652,7 +2220,7 @@ class ImportSemuaCsv extends Command
             $namaSudahAdaDiFile = [];
             $barisKe = 1;
 
-            while (($cols = fgetcsv($handle, 0, $delimiter)) !== false) {
+            while (($cols = fgetcsv($handle, 0, $delimiter, escape: '\\')) !== false) {
                 $barisKe++;
 
                 if (count(array_filter($cols, fn ($v) => trim((string) $v) !== '')) === 0) {
@@ -669,10 +2237,54 @@ class ImportSemuaCsv extends Command
                 $row = array_combine($header, $cols);
                 $nama = trim((string) $row['nama']);
                 $mbpsRaw = trim((string) $row['mbps']);
-                $bulanan = (int) preg_replace('/[^0-9]/', '', (string) $row['bulanan']);
 
-                if ($nama === '' || $bulanan <= 0) {
-                    $this->warn("  [{$fileName} baris {$barisKe}] Dilewati (nama kosong atau bulanan <= 0).");
+                if ($nama === '') {
+                    $this->warn("  [{$fileName} baris {$barisKe}] Dilewati (nama kosong).");
+                    $stat['dilewati']++;
+                    continue;
+                }
+
+                // Lewati baris yang diberi tanda (dicoret)
+                if (str_contains(strtolower($nama), 'dicoret')) {
+                    $this->warn("  [{$fileName} baris {$barisKe}] Dilewati (baris dicoret: '{$nama}').");
+                    $stat['dilewati']++;
+                    continue;
+                }
+
+                // Parse seluruh sel bulan terlebih dahulu
+                $selBulan = [];
+                $nominalList = [];
+                $bulanPutus = null;
+
+                foreach ($this->kolomBulan as $angkaBulan => $namaKolom) {
+                    if (! array_key_exists($namaKolom, $row)) {
+                        continue;
+                    }
+
+                    $isi = trim((string) $row[$namaKolom]);
+                    $parsed = $this->klasifikasiSel($isi);
+                    $selBulan[$angkaBulan] = $parsed;
+
+                    if ($parsed['tipe'] === 'nominal' && $parsed['nominal'] >= 1000) {
+                        $nominalList[] = $parsed['nominal'];
+                    }
+
+                    if ($parsed['tipe'] === 'putus' && $bulanPutus === null) {
+                        $bulanPutus = $angkaBulan;
+                    }
+                }
+
+                // Hitung tarif bulanan (atau inferensi dari kolom Jan..Des jika kolom Bulanan kosong)
+                $bulanan = $this->parseNominalUang((string) $row['bulanan']);
+                if ($bulanan <= 0) {
+                    $bulanan = $this->inferensiBulanan($nominalList);
+                    if ($bulanan > 0) {
+                        $catatanCekManual[] = "[{$fileName} baris {$barisKe}] {$nama}: kolom Bulanan kosong, diinferensi Rp" . number_format($bulanan, 0, ',', '.') . ' dari riwayat bulan';
+                    }
+                }
+
+                if ($bulanan <= 0) {
+                    $this->warn("  [{$fileName} baris {$barisKe}] Dilewati ({$nama}: bulanan kosong & tidak ada nominal pembayaran).");
                     $stat['dilewati']++;
                     continue;
                 }
@@ -699,6 +2311,7 @@ class ImportSemuaCsv extends Command
                 }
 
                 $tarifKhusus = $bulanan !== (int) $paket->tarif_standar ? $bulanan : null;
+                $statusPelanggan = $bulanPutus !== null ? 'nonaktif' : 'aktif';
 
                 // Cocokkan pelanggan berdasarkan nama + alamat (dusun) + siklus_tagihan
                 $pelanggan = Pelanggan::updateOrCreate(
@@ -710,21 +2323,99 @@ class ImportSemuaCsv extends Command
                     [
                         'id_paket' => $paket->id,
                         'tarif_khusus' => $tarifKhusus,
-                        'status' => 'aktif',
+                        'status' => $statusPelanggan,
                     ]
                 );
                 $stat['pelanggan']++;
+                if ($statusPelanggan === 'nonaktif') {
+                    $stat['pelanggan_nonaktif']++;
+                }
 
-                // Proses kolom Jan..Des
-                foreach ($this->kolomBulan as $angkaBulan => $namaKolom) {
-                    if (! array_key_exists($namaKolom, $row)) {
+                // Susun alokasi pembayaran (termasuk pembagian rapel multi-bulan)
+                $alokasiBayar = [];
+                foreach ($selBulan as $angkaBulan => $parsed) {
+                    if ($bulanPutus !== null && $angkaBulan >= $bulanPutus) {
                         continue;
                     }
 
-                    $isi = trim((string) $row[$namaKolom]);
-                    $isiLower = strtolower($isi);
+                    $periode = sprintf('%04d-%02d', $meta['tahun'], $angkaBulan);
 
-                    if (in_array($isiLower, ['skip', 'x', 'belum_pasang'], true)) {
+                    if ($parsed['tipe'] === 'teks_manual') {
+                        $catatanCekManual[] = "[{$fileName}] {$nama} ({$periode}): teks tidak dikenali '{$parsed['raw']}'";
+                        continue;
+                    }
+
+                    if ($parsed['tipe'] === 'centang') {
+                        $alokasiBayar[$angkaBulan] = [
+                            'nominal' => $bulanan,
+                            'metode' => $parsed['metode'],
+                            'catatan' => "Impor dari {$fileName}",
+                            'cek_lebih' => false,
+                            'cek_kurang' => false,
+                        ];
+                        continue;
+                    }
+
+                    if ($parsed['tipe'] !== 'nominal') {
+                        continue;
+                    }
+
+                    $nominal = $parsed['nominal'];
+
+                    // Cek pembayaran rapel exact multiple (mis. Guntur: Mar kosong, Apr 140.000 dengan tarif 70.000)
+                    if ($nominal > $bulanan && $nominal % $bulanan === 0) {
+                        $jumlahBulanRapel = intdiv($nominal, $bulanan);
+                        $targetBulanSebelumnya = [];
+
+                        for ($prev = $angkaBulan - 1; $prev >= 1 && count($targetBulanSebelumnya) < ($jumlahBulanRapel - 1); $prev--) {
+                            if (! isset($selBulan[$prev])) {
+                                break;
+                            }
+                            if ($selBulan[$prev]['tipe'] !== 'kosong' || isset($alokasiBayar[$prev])) {
+                                break;
+                            }
+                            $targetBulanSebelumnya[] = $prev;
+                        }
+
+                        if (count($targetBulanSebelumnya) === ($jumlahBulanRapel - 1)) {
+                            foreach ($targetBulanSebelumnya as $prevBulan) {
+                                $alokasiBayar[$prevBulan] = [
+                                    'nominal' => $bulanan,
+                                    'metode' => $parsed['metode'],
+                                    'catatan' => "Impor rapel dari {$fileName} (dibayar di {$periode})",
+                                    'cek_lebih' => false,
+                                    'cek_kurang' => false,
+                                ];
+                                $stat['rapel_dialokasikan']++;
+                            }
+
+                            $alokasiBayar[$angkaBulan] = [
+                                'nominal' => $bulanan,
+                                'metode' => $parsed['metode'],
+                                'catatan' => "Impor rapel {$jumlahBulanRapel} bln dari {$fileName}",
+                                'cek_lebih' => false,
+                                'cek_kurang' => false,
+                            ];
+                            continue;
+                        }
+                    }
+
+                    $alokasiBayar[$angkaBulan] = [
+                        'nominal' => $nominal,
+                        'metode' => $parsed['metode'],
+                        'catatan' => "Impor dari {$fileName}",
+                        'cek_lebih' => $nominal > $bulanan,
+                        'cek_kurang' => $nominal < $bulanan,
+                    ];
+                }
+
+                // Simpan tagihan dan pembayaran per bulan (berhenti sebelum bulan PTS/putus)
+                foreach ($selBulan as $angkaBulan => $parsed) {
+                    if ($bulanPutus !== null && $angkaBulan >= $bulanPutus) {
+                        continue;
+                    }
+
+                    if ($parsed['tipe'] === 'skip') {
                         continue;
                     }
 
@@ -746,31 +2437,38 @@ class ImportSemuaCsv extends Command
                         $stat['tagihan']++;
                     }
 
-                    $parsed = $this->parsePembayaranSel($isi, $bulanan);
-                    if ($parsed['nominal'] > 0 && ! $tagihan->pembayaranAktif()->exists()) {
-                        $catatan = "Impor dari {$fileName}";
-
-                        if ($parsed['nominal'] > $bulanan) {
-                            $selisih = $parsed['nominal'] - $bulanan;
-                            $catatan .= ' [Bayar lebih Rp' . number_format($selisih, 0, ',', '.') . ' dari tarif bulanan]';
-                            $stat['lebih_bayar']++;
-                            $catatanCekManual[] = "[{$fileName}] {$nama} ({$periode}): bayar Rp"
-                                . number_format($parsed['nominal'], 0, ',', '.')
-                                . ' > bulanan Rp' . number_format($bulanan, 0, ',', '.');
-                        } elseif ($parsed['nominal'] < $bulanan) {
-                            $stat['kurang_bayar']++;
-                        }
-
-                        Pembayaran::create([
-                            'id_tagihan' => $tagihan->id,
-                            'jumlah_bayar' => $parsed['nominal'], // Simpan nominal asli tanpa dipotong!
-                            'metode' => $parsed['metode'],
-                            'tanggal_bayar' => $jatuhTempo,
-                            'catatan' => $catatan,
-                            'dicatat_oleh' => $adminId,
-                        ]);
-                        $stat['pembayaran']++;
+                    if (! isset($alokasiBayar[$angkaBulan])) {
+                        continue;
                     }
+
+                    // Gunakan pembayaran() (bukan pembayaranAktif()) agar pembayaran yang sengaja dibatalkan admin tidak hidup lagi saat re-run
+                    if ($tagihan->pembayaran()->exists()) {
+                        continue;
+                    }
+
+                    $infoBayar = $alokasiBayar[$angkaBulan];
+                    $catatan = $infoBayar['catatan'];
+
+                    if ($infoBayar['cek_lebih']) {
+                        $selisih = $infoBayar['nominal'] - $bulanan;
+                        $catatan .= ' [Bayar lebih Rp' . number_format($selisih, 0, ',', '.') . ' dari tarif bulanan]';
+                        $stat['lebih_bayar']++;
+                        $catatanCekManual[] = "[{$fileName}] {$nama} ({$periode}): bayar Rp"
+                            . number_format($infoBayar['nominal'], 0, ',', '.')
+                            . ' > bulanan Rp' . number_format($bulanan, 0, ',', '.');
+                    } elseif ($infoBayar['cek_kurang']) {
+                        $stat['kurang_bayar']++;
+                    }
+
+                    Pembayaran::create([
+                        'id_tagihan' => $tagihan->id,
+                        'jumlah_bayar' => $infoBayar['nominal'],
+                        'metode' => $infoBayar['metode'],
+                        'tanggal_bayar' => $jatuhTempo,
+                        'catatan' => $catatan,
+                        'dicatat_oleh' => $adminId,
+                    ]);
+                    $stat['pembayaran']++;
                 }
             }
         } finally {
@@ -789,7 +2487,7 @@ class ImportSemuaCsv extends Command
         }
 
         $files = glob(rtrim($target, '/') . '/*.csv') ?: [];
-        natsort($files); // Urutkan 1_..., 2_..., ..., 9_...
+        natsort($files);
 
         return array_values($files);
     }
@@ -809,7 +2507,6 @@ class ImportSemuaCsv extends Command
             return null;
         }
 
-        // Ubah CamelCase: "KarangPakis" -> "Karang Pakis", "MojoKambang" -> "Mojo Kambang"
         $alamat = trim(preg_replace('/(?<!^)([A-Z])/', ' $1', trim($m[1])));
 
         return [
@@ -827,24 +2524,84 @@ class ImportSemuaCsv extends Command
         return $clean !== '' ? $clean : 'umum';
     }
 
-    private function parsePembayaranSel(string $isi, int $bulanan): array
+    /**
+     * Mengklasifikasikan isi sel bulan secara ketat agar teks seperti "Lunas 6 bln"
+     * atau "tgl 21" tidak salah dibaca sebagai nominal Rp6 atau Rp21.
+     *
+     * @return array{tipe: string, nominal: int, metode: string, raw: string}
+     */
+    private function klasifikasiSel(string $isi): array
     {
-        $lower = strtolower(trim($isi));
+        $raw = trim($isi);
+        $lower = mb_strtolower($raw);
         $metode = (str_contains($lower, 'tf') || str_contains($lower, 'transfer'))
             ? 'transfer'
             : 'tunai';
 
-        // "130,000" -> 130000
-        $angka = (int) preg_replace('/[^0-9]/', '', $isi);
-        if ($angka > 0) {
-            return ['nominal' => $angka, 'metode' => $metode];
+        if ($raw === '') {
+            return ['tipe' => 'kosong', 'nominal' => 0, 'metode' => $metode, 'raw' => $raw];
         }
 
-        if (in_array($lower, ['lunas', 'tf', 'transfer', 'tunai', 'v', 'ok', 'ya'], true)) {
-            return ['nominal' => $bulanan, 'metode' => $metode];
+        if (in_array($lower, ['-', 'skip', 'x', 'belum_pasang'], true)) {
+            return ['tipe' => 'skip', 'nominal' => 0, 'metode' => $metode, 'raw' => $raw];
         }
 
-        return ['nominal' => 0, 'metode' => $metode];
+        if (in_array($lower, ['pts', 'putus'], true)) {
+            return ['tipe' => 'putus', 'nominal' => 0, 'metode' => $metode, 'raw' => $raw];
+        }
+
+        if (in_array($lower, ['lunas', 'tf', 'transfer', 'tunai', 'v', 'ok', 'ya', '✓', '✔', '☑'], true)) {
+            return ['tipe' => 'centang', 'nominal' => 0, 'metode' => $metode, 'raw' => $raw];
+        }
+
+        $nominal = $this->parseNominalUang($raw);
+        if ($nominal > 0) {
+            return ['tipe' => 'nominal', 'nominal' => $nominal, 'metode' => $metode, 'raw' => $raw];
+        }
+
+        return ['tipe' => 'teks_manual', 'nominal' => 0, 'metode' => $metode, 'raw' => $raw];
+    }
+
+    /**
+     * Hanya menerima format angka uang yang sah (opsional prefiks Rp dan label tf/transfer/tunai/lunas).
+     */
+    private function parseNominalUang(string $isi): int
+    {
+        $clean = mb_strtolower(trim($isi));
+        // Hapus label mata uang dan metode pembayaran yang sah saja
+        $clean = preg_replace('/\b(rp|lunas|transfer|tf|tunai)\b/u', '', $clean);
+        $clean = trim(str_replace('rp.', '', $clean));
+        $clean = preg_replace('/\s+/', '', $clean);
+
+        if ($clean === '') {
+            return 0;
+        }
+
+        // Cocokkan "130000", "130,000", "130.000", "1,250,000"
+        if (! preg_match('/^(\d{1,3}([.,]\d{3})+|\d+)$/', $clean)) {
+            return 0;
+        }
+
+        $angka = (int) preg_replace('/[^0-9]/', '', $clean);
+
+        return $angka >= 1000 ? $angka : 0;
+    }
+
+    /**
+     * Menginferensi tarif bulanan dari modus (nilai tersering) pembayaran Jan..Des.
+     * Jika seri, pilih nominal terkecil agar pembayaran rapel tidak terpilih.
+     */
+    private function inferensiBulanan(array $nominalList): int
+    {
+        if (empty($nominalList)) {
+            return 0;
+        }
+
+        $frekuensi = array_count_values($nominalList);
+        $terbanyak = max($frekuensi);
+        $kandidat = array_keys(array_filter($frekuensi, fn ($count) => $count === $terbanyak));
+
+        return (int) min($kandidat);
     }
 }
 </file>
@@ -859,6 +2616,7 @@ use App\Models\Paket;
 use App\Models\Pelanggan;
 use App\Models\Pembayaran;
 use App\Models\Tagihan;
+use Carbon\Carbon;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -885,9 +2643,11 @@ class DashboardController extends Controller
 
         $ringkasanTagihan = [
             "periode" => $periodeIni,
+            "periode_label" => Carbon::parse($periodeIni . "-01")->locale("id")->translatedFormat("F Y"),
             "jumlah_tagihan" => $tagihanBulanIni->count(),
             "total_nominal" => $tagihanBulanIni->sum("jumlah_tagihan"),
             "total_terbayar" => $tagihanBulanIni->sum(fn ($t) => min($t->jumlah_tagihan, $t->total_terbayar)),
+            "total_lebih_bayar" => $tagihanBulanIni->sum("lebih_bayar"),
             "total_sisa" => $tagihanBulanIni->sum("sisa_tagihan"),
             "lunas" => $tagihanBulanIni->where("status_kode", "lunas")->count(),
             "kurang_bayar" => $tagihanBulanIni->where("status_kode", "kurang_bayar")->count(),
@@ -948,248 +2708,302 @@ class LaporanController extends Controller
 {
     public function index(Request $request): View
     {
-        $periode = $this->parsePeriode($request->query("periode"));
-        [$tahun, $bulan] = array_map("intval", explode("-", $periode));
+        $periode = $this->parsePeriode($request->query('periode'));
+        [$tahun, $bulan] = array_map('intval', explode('-', $periode));
 
         // 1. Pendapatan Masuk (berdasarkan tanggal_bayar pada bulan & tahun terpilih)
-        $pembayarans = Pembayaran::with(["tagihan.pelanggan.paket", "pencatat"])
-            ->whereNull("dibatalkan_pada")
-            ->whereYear("tanggal_bayar", $tahun)
-            ->whereMonth("tanggal_bayar", $bulan)
-            ->orderByDesc("tanggal_bayar")
-            ->orderByDesc("id")
+        $pembayarans = Pembayaran::with(['tagihan.pelanggan.paket', 'pencatat'])
+            ->whereNull('dibatalkan_pada')
+            ->whereYear('tanggal_bayar', $tahun)
+            ->whereMonth('tanggal_bayar', $bulan)
+            ->orderByDesc('tanggal_bayar')
+            ->orderByDesc('id')
             ->get();
 
         $pendapatan = [
-            "total" => $pembayarans->sum("jumlah_bayar"),
-            "tunai" => $pembayarans->where("metode", "tunai")->sum("jumlah_bayar"),
-            "transfer" => $pembayarans->where("metode", "transfer")->sum("jumlah_bayar"),
-            "jumlah_transaksi" => $pembayarans->count(),
+            'total' => $pembayarans->sum('jumlah_bayar'),
+            'tunai' => $pembayarans->where('metode', 'tunai')->sum('jumlah_bayar'),
+            'transfer' => $pembayarans->where('metode', 'transfer')->sum('jumlah_bayar'),
+            'jumlah_transaksi' => $pembayarans->count(),
         ];
 
         // 2. Rekap Penagihan & Tunggakan untuk periode tagihan terpilih
-        $tagihanPeriode = Tagihan::with(["pelanggan.paket"])
+        $tagihanPeriode = Tagihan::with(['pelanggan.paket'])
             ->withSum(
-                ["pembayaran as total_terbayar_sum" => fn ($q) => $q->whereNull("dibatalkan_pada")],
-                "jumlah_bayar"
+                ['pembayaran as total_terbayar_sum' => fn ($q) => $q->whereNull('dibatalkan_pada')],
+                'jumlah_bayar'
             )
-            ->where("periode", $periode)
-            ->orderBy("jatuh_tempo")
-            ->orderBy("id_pelanggan")
+            ->where('periode', $periode)
+            ->orderBy('jatuh_tempo')
+            ->orderBy('id_pelanggan')
             ->get();
 
         $belumLunas = $tagihanPeriode
-            ->filter(fn ($t) => $t->status_kode !== "lunas")
+            ->filter(fn ($t) => $t->status_kode !== 'lunas')
             ->values();
 
         $rekapTagihan = [
-            "jumlah_tagihan" => $tagihanPeriode->count(),
-            "total_nominal" => $tagihanPeriode->sum("jumlah_tagihan"),
-            "total_terbayar" => $tagihanPeriode->sum(fn ($t) => min($t->jumlah_tagihan, $t->total_terbayar)),
-            "total_tunggakan" => $belumLunas->sum("sisa_tagihan"),
-            "lunas" => $tagihanPeriode->where("status_kode", "lunas")->count(),
-            "kurang_bayar" => $tagihanPeriode->where("status_kode", "kurang_bayar")->count(),
-            "menunggak" => $tagihanPeriode->where("status_kode", "menunggak")->count(),
-            "belum_bayar" => $tagihanPeriode->where("status_kode", "belum_bayar")->count(),
+            'jumlah_tagihan' => $tagihanPeriode->count(),
+            'total_nominal' => $tagihanPeriode->sum('jumlah_tagihan'),
+            'total_terbayar' => $tagihanPeriode->sum(fn ($t) => min($t->jumlah_tagihan, $t->total_terbayar)),
+            'total_lebih_bayar' => $tagihanPeriode->sum('lebih_bayar'),
+            'total_tunggakan' => $belumLunas->sum('sisa_tagihan'),
+            'lunas' => $tagihanPeriode->where('status_kode', 'lunas')->count(),
+            'kurang_bayar' => $tagihanPeriode->where('status_kode', 'kurang_bayar')->count(),
+            'menunggak' => $tagihanPeriode->where('status_kode', 'menunggak')->count(),
+            'belum_bayar' => $tagihanPeriode->where('status_kode', 'belum_bayar')->count(),
         ];
 
-        $namaBulan = Carbon::parse($periode . "-01")
-            ->locale("id")
-            ->translatedFormat("F Y");
+        $namaBulan = Carbon::parse($periode . '-01')
+            ->locale('id')
+            ->translatedFormat('F Y');
 
-        return view("admin.laporan.index", compact(
-            "periode",
-            "namaBulan",
-            "tahun",
-            "pembayarans",
-            "pendapatan",
-            "belumLunas",
-            "rekapTagihan"
+        return view('admin.laporan.index', compact(
+            'periode',
+            'namaBulan',
+            'tahun',
+            'pembayarans',
+            'pendapatan',
+            'belumLunas',
+            'rekapTagihan'
         ));
     }
 
     public function exportMatriks(Request $request): StreamedResponse
     {
-        $tahun = (int) $request->query("tahun", now()->year);
+        $tahun = (int) $request->query('tahun', now()->year);
         if ($tahun < 2020 || $tahun > 2100) {
             $tahun = now()->year;
         }
 
-        $pelanggans = Pelanggan::with("paket")
-            ->orderBy("siklus_tagihan")
-            ->orderBy("nama")
+        $query = Pelanggan::with('paket');
+
+        if ($search = trim((string) $request->query('search'))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('nama', 'like', "%{$search}%")
+                    ->orWhere('no_hp', 'like', "%{$search}%");
+            });
+        }
+
+        if ($siklus = $request->query('siklus_tagihan')) {
+            $query->where('siklus_tagihan', (int) $siklus);
+        }
+
+        if ($status = $request->query('status')) {
+            $query->where('status', $status);
+        }
+
+        $pelanggans = $query->orderBy('siklus_tagihan')
+            ->orderBy('nama')
             ->get();
 
-        $matriksTagihan = Tagihan::where("periode", "like", "{$tahun}-%")
-            ->with(["pembayaranAktif:id,id_tagihan,metode"])
+        $pelangganIds = $pelanggans->pluck('id');
+
+        $matriksTagihan = Tagihan::whereIn('id_pelanggan', $pelangganIds)
+            ->where('periode', 'like', "{$tahun}-%")
+            ->with(['pembayaranAktif:id,id_tagihan,metode'])
             ->withSum(
-                ["pembayaran as total_terbayar_sum" => fn ($q) => $q->whereNull("dibatalkan_pada")],
-                "jumlah_bayar"
+                ['pembayaran as total_terbayar_sum' => fn ($q) => $q->whereNull('dibatalkan_pada')],
+                'jumlah_bayar'
             )
             ->get()
-            ->groupBy("id_pelanggan")
-            ->map(fn ($items) => $items->keyBy("periode"));
+            ->groupBy('id_pelanggan')
+            ->map(fn ($items) => $items->keyBy('periode'));
 
         $namaFile = "rekap-matriks-fca-net-{$tahun}.csv";
 
         return response()->streamDownload(function () use ($pelanggans, $matriksTagihan, $tahun) {
-            $out = fopen("php://output", "w");
+            $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM agar Excel membaca rapi
 
             fputcsv($out, [
-                "No", "Nama Pelanggan", "No. HP", "Alamat", "Paket", "Siklus", "Tarif Aktif",
-                "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-                "Total Terbayar Setahun",
-            ]);
+                'No', 'Nama Pelanggan', 'No. HP', 'Alamat', 'Paket', 'Siklus', 'Tarif Aktif',
+                'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+                'Total Terbayar Setahun',
+            ], escape: '\\');
 
             $no = 1;
             foreach ($pelanggans as $p) {
                 $row = [
                     $no++,
-                    $p->nama,
-                    $p->no_hp,
-                    $p->alamat,
-                    $p->paket->nama_paket . " (" . $p->paket->kecepatan_mbps . " Mbps)",
-                    "Tgl " . $p->siklus_tagihan,
+                    $this->sanitizeCsvCell($p->nama),
+                    $this->formatCsvPhone($p->no_hp),
+                    $this->sanitizeCsvCell($p->alamat),
+                    $this->sanitizeCsvCell($p->paket->nama_paket . ' (' . $p->paket->kecepatan_mbps . ' Mbps)'),
+                    'Tgl ' . $p->siklus_tagihan,
                     $p->tarif_aktif,
                 ];
 
                 $totalSetahun = 0;
                 for ($bulan = 1; $bulan <= 12; $bulan++) {
-                    $periodeSel = sprintf("%04d-%02d", $tahun, $bulan);
+                    $periodeSel = sprintf('%04d-%02d', $tahun, $bulan);
                     $tagihan = $matriksTagihan->get($p->id)?->get($periodeSel);
 
                     if (! $tagihan) {
-                        $row[] = "-";
+                        $row[] = '-';
                         continue;
                     }
 
                     $totalSetahun += $tagihan->total_terbayar;
 
-                    $metodeList = $tagihan->pembayaranAktif->pluck("metode")->unique();
+                    $metodeList = $tagihan->pembayaranAktif->pluck('metode')->unique();
                     $metode = match (true) {
-                        $metodeList->count() > 1 => "Tunai+TF",
-                        $metodeList->first() === "transfer" => "TF",
-                        $metodeList->first() === "tunai" => "Tunai",
-                        default => "",
+                        $metodeList->count() > 1 => 'Tunai+TF',
+                        $metodeList->first() === 'transfer' => 'TF',
+                        $metodeList->first() === 'tunai' => 'Tunai',
+                        default => '',
                     };
 
                     $row[] = match ($tagihan->status_kode) {
-                        "lunas" => "Lunas ({$tagihan->total_terbayar}" . ($metode ? " {$metode}" : "") . ")",
-                        "kurang_bayar" => "Kurang {$tagihan->sisa_tagihan} (Masuk {$tagihan->total_terbayar}" . ($metode ? " {$metode}" : "") . ")",
-                        "menunggak" => "Menunggak",
-                        default => "Belum Bayar",
+                        'lunas' => "Lunas ({$tagihan->total_terbayar}" . ($metode ? " {$metode}" : '') . ')',
+                        'kurang_bayar' => "Kurang {$tagihan->sisa_tagihan} (Masuk {$tagihan->total_terbayar}" . ($metode ? " {$metode}" : '') . ')',
+                        'menunggak' => 'Menunggak',
+                        default => 'Belum Bayar',
                     };
                 }
 
                 $row[] = $totalSetahun;
-                fputcsv($out, $row);
+                fputcsv($out, $row, escape: '\\');
             }
 
             fclose($out);
-        }, $namaFile, ["Content-Type" => "text/csv; charset=UTF-8"]);
+        }, $namaFile, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function exportPendapatan(Request $request): StreamedResponse
     {
-        $periode = $this->parsePeriode($request->query("periode"));
-        [$tahun, $bulan] = array_map("intval", explode("-", $periode));
+        $periode = $this->parsePeriode($request->query('periode'));
+        [$tahun, $bulan] = array_map('intval', explode('-', $periode));
 
-        $pembayarans = Pembayaran::with(["tagihan.pelanggan", "pencatat"])
-            ->whereNull("dibatalkan_pada")
-            ->whereYear("tanggal_bayar", $tahun)
-            ->whereMonth("tanggal_bayar", $bulan)
-            ->orderBy("tanggal_bayar")
-            ->orderBy("id")
+        $pembayarans = Pembayaran::with(['tagihan.pelanggan', 'pencatat'])
+            ->whereNull('dibatalkan_pada')
+            ->whereYear('tanggal_bayar', $tahun)
+            ->whereMonth('tanggal_bayar', $bulan)
+            ->orderBy('tanggal_bayar')
+            ->orderBy('id')
             ->get();
 
         $namaFile = "laporan-pendapatan-fca-net-{$periode}.csv";
 
         return response()->streamDownload(function () use ($pembayarans) {
-            $out = fopen("php://output", "w");
+            $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
 
             fputcsv($out, [
-                "No", "Tanggal Bayar", "Nama Pelanggan", "No. HP",
-                "Periode Tagihan", "Metode", "Nominal (Rp)", "Catatan", "Dicatat Oleh",
-            ]);
+                'No', 'Tanggal Bayar', 'Nama Pelanggan', 'No. HP',
+                'Periode Tagihan', 'Metode', 'Nominal (Rp)', 'Catatan', 'Dicatat Oleh',
+            ], escape: '\\');
 
             $no = 1;
             foreach ($pembayarans as $b) {
                 fputcsv($out, [
                     $no++,
-                    $b->tanggal_bayar->format("d/m/Y"),
-                    $b->tagihan->pelanggan->nama,
-                    $b->tagihan->pelanggan->no_hp,
+                    $b->tanggal_bayar->format('d/m/Y'),
+                    $this->sanitizeCsvCell($b->tagihan->pelanggan->nama),
+                    $this->formatCsvPhone($b->tagihan->pelanggan->no_hp),
                     $b->tagihan->periode,
                     strtoupper($b->metode),
                     $b->jumlah_bayar,
-                    $b->catatan ?? "-",
-                    $b->pencatat->nama,
-                ]);
+                    $this->sanitizeCsvCell($b->catatan ?? '-'),
+                    $this->sanitizeCsvCell($b->pencatat->nama),
+                ], escape: '\\');
             }
 
             fclose($out);
-        }, $namaFile, ["Content-Type" => "text/csv; charset=UTF-8"]);
+        }, $namaFile, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function exportTunggakan(Request $request): StreamedResponse
     {
-        $periode = $this->parsePeriode($request->query("periode"));
+        $periode = $this->parsePeriode($request->query('periode'));
 
-        $belumLunas = Tagihan::with(["pelanggan.paket"])
+        $belumLunas = Tagihan::with(['pelanggan.paket'])
             ->withSum(
-                ["pembayaran as total_terbayar_sum" => fn ($q) => $q->whereNull("dibatalkan_pada")],
-                "jumlah_bayar"
+                ['pembayaran as total_terbayar_sum' => fn ($q) => $q->whereNull('dibatalkan_pada')],
+                'jumlah_bayar'
             )
-            ->where("periode", $periode)
-            ->filterStatus("belum_lunas")
-            ->orderBy("jatuh_tempo")
-            ->orderBy("id_pelanggan")
+            ->where('periode', $periode)
+            ->filterStatus('belum_lunas')
+            ->orderBy('jatuh_tempo')
+            ->orderBy('id_pelanggan')
             ->get();
 
         $namaFile = "laporan-tunggakan-fca-net-{$periode}.csv";
 
         return response()->streamDownload(function () use ($belumLunas) {
-            $out = fopen("php://output", "w");
+            $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
 
             fputcsv($out, [
-                "No", "Nama Pelanggan", "No. HP", "Alamat", "Paket", "Siklus",
-                "Periode", "Jatuh Tempo", "Tagihan (Rp)", "Terbayar (Rp)", "Sisa (Rp)", "Status",
-            ]);
+                'No', 'Nama Pelanggan', 'No. HP', 'Alamat', 'Paket', 'Siklus',
+                'Periode', 'Jatuh Tempo', 'Tagihan (Rp)', 'Terbayar (Rp)', 'Sisa (Rp)', 'Status',
+            ], escape: '\\');
 
             $no = 1;
             foreach ($belumLunas as $t) {
                 fputcsv($out, [
                     $no++,
-                    $t->pelanggan->nama,
-                    $t->pelanggan->no_hp,
-                    $t->pelanggan->alamat,
-                    $t->pelanggan->paket->kecepatan_mbps . " Mbps",
-                    "Tgl " . $t->pelanggan->siklus_tagihan,
+                    $this->sanitizeCsvCell($t->pelanggan->nama),
+                    $this->formatCsvPhone($t->pelanggan->no_hp),
+                    $this->sanitizeCsvCell($t->pelanggan->alamat),
+                    $this->sanitizeCsvCell($t->pelanggan->paket->kecepatan_mbps . ' Mbps'),
+                    'Tgl ' . $t->pelanggan->siklus_tagihan,
                     $t->periode,
-                    $t->jatuh_tempo->format("d/m/Y"),
+                    $t->jatuh_tempo->format('d/m/Y'),
                     $t->jumlah_tagihan,
                     $t->total_terbayar,
                     $t->sisa_tagihan,
                     $t->status_label,
-                ]);
+                ], escape: '\\');
             }
 
             fclose($out);
-        }, $namaFile, ["Content-Type" => "text/csv; charset=UTF-8"]);
+        }, $namaFile, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * Mencegah CSV Formula Injection di Excel / LibreOffice Calc.
+     */
+    private function sanitizeCsvCell(mixed $value): string|int|float
+    {
+        if (is_int($value) || is_float($value)) {
+            return $value;
+        }
+
+        $str = (string) $value;
+        if ($str !== '' && preg_match('/^[=+\-@\t\r]/', $str)) {
+            return "'" . $str;
+        }
+
+        return $str;
+    }
+
+    /**
+     * Format nomor HP agar Excel tidak menghilangkan angka 0 di depan.
+     */
+    private function formatCsvPhone(?string $noHp): string
+    {
+        if (blank($noHp)) {
+            return '-';
+        }
+
+        $digits = preg_replace('/[^0-9]/', '', $noHp);
+        if ($digits === '') {
+            return '-';
+        }
+
+        return '="' . $digits . '"';
     }
 
     private function parsePeriode(?string $input): string
     {
         $periode = trim((string) $input);
 
-        if (preg_match("/^\d{4}-(0[1-9]|1[0-2])$/", $periode)) {
+        if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $periode)) {
             return $periode;
         }
 
-        return now()->format("Y-m");
+        return now()->format('Y-m');
     }
 }
 </file>
@@ -1423,15 +3237,16 @@ class PelangganController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        // Normalisasi no_hp SEBELUM validasi unique
+        // Normalisasi no_hp SEBELUM validasi unique; string kosong disimpan sebagai NULL
+        $normalizedNoHp = PhoneHelper::normalizeLoginIdentifier((string) $request->input('no_hp', ''));
         $request->merge([
-            'no_hp' => PhoneHelper::normalizeLoginIdentifier((string) $request->input('no_hp', '')),
+            'no_hp' => $normalizedNoHp !== '' ? $normalizedNoHp : null,
         ]);
 
         $validated = $request->validate([
             'nama' => ['required', 'string', 'max:150'],
             'no_hp' => [
-                'required',
+                'nullable',
                 'string',
                 'regex:/^08[0-9]{7,13}$/',
                 Rule::unique('pelanggan', 'no_hp'),
@@ -1445,7 +3260,6 @@ class PelangganController extends Controller
         ], [
             'nama.required' => 'Nama lengkap wajib diisi.',
             'nama.max' => 'Nama lengkap maksimal 150 karakter.',
-            'no_hp.required' => 'Nomor HP wajib diisi.',
             'no_hp.regex' => 'Format nomor HP tidak valid. Gunakan nomor HP Indonesia (contoh: 081234567890).',
             'no_hp.unique' => 'Nomor HP tersebut sudah digunakan.',
             'alamat.required' => 'Alamat wajib diisi.',
@@ -1460,6 +3274,8 @@ class PelangganController extends Controller
             'siklus_tagihan.integer' => 'Siklus tagihan harus berupa angka.',
             'siklus_tagihan.in' => 'Siklus tagihan hanya boleh tanggal 5 atau 21.',
         ]);
+
+        $validated['kode_aktivasi'] = Pelanggan::buatKodeAktivasi();
 
         Pelanggan::create($validated);
 
@@ -1476,14 +3292,18 @@ class PelangganController extends Controller
 
     public function update(Request $request, Pelanggan $pelanggan): RedirectResponse
     {
+        $normalizedNoHp = PhoneHelper::normalizeLoginIdentifier((string) $request->input('no_hp', ''));
         $request->merge([
-            'no_hp' => PhoneHelper::normalizeLoginIdentifier((string) $request->input('no_hp', '')),
+            'no_hp' => $normalizedNoHp !== '' ? $normalizedNoHp : null,
         ]);
+
+        $punyaAkun = $pelanggan->id_user !== null;
 
         $validated = $request->validate([
             'nama' => ['required', 'string', 'max:150'],
             'no_hp' => [
-                'required',
+                Rule::requiredIf($punyaAkun),
+                'nullable',
                 'string',
                 'regex:/^08[0-9]{7,13}$/',
                 Rule::unique('pelanggan', 'no_hp')->ignore($pelanggan->id),
@@ -1497,7 +3317,7 @@ class PelangganController extends Controller
         ], [
             'nama.required' => 'Nama lengkap wajib diisi.',
             'nama.max' => 'Nama lengkap maksimal 150 karakter.',
-            'no_hp.required' => 'Nomor HP wajib diisi.',
+            'no_hp.required' => 'Nomor HP wajib diisi karena pelanggan ini sudah memiliki akun portal.',
             'no_hp.regex' => 'Format nomor HP tidak valid. Gunakan nomor HP Indonesia (contoh: 081234567890).',
             'no_hp.unique' => 'Nomor HP tersebut sudah digunakan.',
             'alamat.required' => 'Alamat wajib diisi.',
@@ -1518,15 +3338,28 @@ class PelangganController extends Controller
 
             // Jika pelanggan sudah punya akun login, sinkronkan nama & nomor HP-nya
             if ($pelanggan->id_user && $pelanggan->user) {
-                $pelanggan->user->update([
-                    'nama' => $validated['nama'],
-                    'username' => $validated['no_hp'],
-                ]);
+                $syncData = ['nama' => $validated['nama']];
+                if ($validated['no_hp'] !== null) {
+                    $syncData['username'] = $validated['no_hp'];
+                }
+                $pelanggan->user->update($syncData);
             }
         });
 
         return redirect()->route('admin.pelanggan.index')
             ->with('success', 'Data pelanggan berhasil diperbarui.');
+    }
+
+    public function generateKodeAktivasi(Pelanggan $pelanggan): RedirectResponse
+    {
+        if ($pelanggan->id_user !== null) {
+            return back()->with('error', 'Pelanggan ini sudah memiliki akun portal, kode aktivasi tidak diperlukan.');
+        }
+
+        $kode = Pelanggan::buatKodeAktivasi();
+        $pelanggan->update(['kode_aktivasi' => $kode]);
+
+        return back()->with('success', "Kode aktivasi baru untuk {$pelanggan->nama}: {$kode}");
     }
 
     public function toggleStatus(Pelanggan $pelanggan): RedirectResponse
@@ -1652,6 +3485,7 @@ use App\Models\Pengingat;
 use App\Models\Tagihan;
 use App\Support\PhoneHelper;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -1660,16 +3494,25 @@ class PengingatController extends Controller
 {
     public function index(Request $request): View
     {
-        $periode = $request->has('periode')
-            ? trim((string) $request->query('periode'))
-            : now()->format('Y-m');
+        if (! $request->has('periode')) {
+            $periode = now()->format('Y-m');
+        } else {
+            $rawPeriode = trim((string) $request->query('periode'));
+            if ($rawPeriode === '') {
+                $periode = '';
+            } elseif (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $rawPeriode)) {
+                $periode = $rawPeriode;
+            } else {
+                $periode = now()->format('Y-m');
+            }
+        }
 
         $statusTagihan = $request->query('status', 'belum_lunas');
         $statusPengingat = $request->query('status_pengingat', 'semua');
 
         $query = Tagihan::with([
             'pelanggan.paket',
-            'pengingat' => fn ($q) => $q->with('admin')->latest('tanggal_kirim'),
+            'pengingat' => fn ($q) => $q->with('admin')->latest('tanggal_kirim')->latest('id'),
         ])
             ->withCount('pengingat')
             ->withSum(
@@ -1718,6 +3561,7 @@ class PengingatController extends Controller
             $sudahDiingatkan = (clone $baseUnpaid)->has('pengingat')->count();
 
             $ringkasan = [
+                'periode_label' => Carbon::parse($periode . '-01')->locale('id')->translatedFormat('F Y'),
                 'total_belum_lunas' => $totalBelumLunas,
                 'belum_diingatkan' => $totalBelumLunas - $sudahDiingatkan,
                 'sudah_diingatkan' => $sudahDiingatkan,
@@ -1733,16 +3577,22 @@ class PengingatController extends Controller
         ));
     }
 
-    public function kirim(Tagihan $tagihan): RedirectResponse
+    public function kirim(Request $request, Tagihan $tagihan): RedirectResponse|JsonResponse
     {
         $tagihan->load(['pelanggan.paket', 'pembayaranAktif']);
 
         if ($tagihan->status_kode === 'lunas') {
-            return back()->with('error', 'Tagihan ini sudah lunas, tidak perlu dikirim pengingat.');
+            $pesanError = 'Tagihan ini sudah lunas, tidak perlu dikirim pengingat.';
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => $pesanError], 422)
+                : back()->with('error', $pesanError);
         }
 
         if (blank($tagihan->pelanggan->no_hp)) {
-            return back()->with('error', 'Nomor HP pelanggan ini belum diisi. Lengkapi di menu Data Pelanggan terlebih dahulu.');
+            $pesanError = 'Nomor HP pelanggan ini belum diisi. Lengkapi di menu Data Pelanggan terlebih dahulu.';
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => $pesanError], 422)
+                : back()->with('error', $pesanError);
         }
 
         // Cegah pencatatan ganda jika admin tidak sengaja klik 2x dalam 1 menit
@@ -1761,6 +3611,13 @@ class PengingatController extends Controller
         $noWa = PhoneHelper::toWhatsAppFormat($tagihan->pelanggan->no_hp);
         $pesan = $this->buatPesanWhatsApp($tagihan);
         $waUrl = 'https://wa.me/' . $noWa . '?text=' . rawurlencode($pesan);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'wa_url' => $waUrl,
+            ]);
+        }
 
         return redirect()->away($waUrl);
     }
@@ -1811,6 +3668,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Tagihan;
 use App\Services\TagihanGeneratorService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -1820,9 +3678,18 @@ class TagihanController extends Controller
     public function index(Request $request): View
     {
         // Default tampilkan bulan berjalan kecuali filter periode dikirim manual
-        $periode = $request->has('periode')
-            ? trim((string) $request->query('periode'))
-            : now()->format('Y-m');
+        if (! $request->has('periode')) {
+            $periode = now()->format('Y-m');
+        } else {
+            $rawPeriode = trim((string) $request->query('periode'));
+            if ($rawPeriode === '') {
+                $periode = '';
+            } elseif (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $rawPeriode)) {
+                $periode = $rawPeriode;
+            } else {
+                $periode = now()->format('Y-m');
+            }
+        }
 
         $query = Tagihan::with(['pelanggan.paket'])
             ->withSum(
@@ -1867,9 +3734,11 @@ class TagihanController extends Controller
                 ->get();
 
             $ringkasan = [
+                'periode_label' => Carbon::parse($periode . '-01')->locale('id')->translatedFormat('F Y'),
                 'jumlah_tagihan' => $semuaPeriode->count(),
                 'total_nominal' => $semuaPeriode->sum('jumlah_tagihan'),
                 'total_terbayar' => $semuaPeriode->sum(fn ($t) => min($t->jumlah_tagihan, $t->total_terbayar)),
+                'total_lebih_bayar' => $semuaPeriode->sum('lebih_bayar'),
                 'lunas' => $semuaPeriode->where('status_kode', 'lunas')->count(),
                 'kurang_bayar' => $semuaPeriode->where('status_kode', 'kurang_bayar')->count(),
                 'menunggak' => $semuaPeriode->where('status_kode', 'menunggak')->count(),
@@ -1902,7 +3771,7 @@ class TagihanController extends Controller
         $tagihan->load([
             'pelanggan.paket',
             'pembayaran' => fn ($q) => $q->with('pencatat')->latest('tanggal_bayar')->latest('id'),
-            'pengingat' => fn ($q) => $q->with('admin')->latest('tanggal_kirim'),
+            'pengingat' => fn ($q) => $q->with('admin')->latest('tanggal_kirim')->latest('id'),
         ]);
 
         return view('admin.tagihan.show', compact('tagihan'));
@@ -1955,7 +3824,7 @@ class DashboardController extends Controller
         $totalTagihanAktif = $tagihanAktif->sum('sisa_tagihan');
 
         // 2. Riwayat tagihan & pembayaran selama 12 bulan terakhir (inklusif bulan berjalan)
-        $mulaiPeriode = now()->subMonths(11)->format('Y-m');
+        $mulaiPeriode = now()->startOfMonth()->subMonths(11)->format('Y-m');
         $akhirPeriode = now()->format('Y-m');
 
         $riwayatTagihan = Tagihan::where('id_pelanggan', $pelanggan->id)
@@ -2093,20 +3962,22 @@ class AuthController extends Controller
             return $this->redirectBasedOnRole(Auth::user()->role);
         }
 
-        // Normalisasi nomor HP sebelum validasi & pencocokan ke database
+        // Normalisasi nomor HP dan kode aktivasi sebelum validasi & pencocokan ke database
         $request->merge([
             "no_hp" => PhoneHelper::normalizeLoginIdentifier((string) $request->input("no_hp", "")),
+            "kode_aktivasi" => strtoupper(trim((string) $request->input("kode_aktivasi", ""))),
         ]);
 
         $validated = $request->validate([
-            "nama" => ["required", "string", "max:150"],
             "no_hp" => ["required", "string", "regex:/^08[0-9]{7,13}$/"],
+            "kode_aktivasi" => ["required", "string", "min:4", "max:20"],
             "password" => ["required", "string", "min:6", "confirmed"],
         ], [
-            "nama.required" => "Nama lengkap wajib diisi.",
-            "nama.max" => "Nama lengkap maksimal 150 karakter.",
             "no_hp.required" => "Nomor HP wajib diisi.",
             "no_hp.regex" => "Format nomor HP tidak valid (contoh: 081234567890).",
+            "kode_aktivasi.required" => "Kode aktivasi wajib diisi. Minta kode dari pengelola FCA Net.",
+            "kode_aktivasi.min" => "Kode aktivasi minimal 4 karakter.",
+            "kode_aktivasi.max" => "Kode aktivasi maksimal 20 karakter.",
             "password.required" => "Kata sandi wajib diisi.",
             "password.min" => "Kata sandi minimal 6 karakter.",
             "password.confirmed" => "Konfirmasi kata sandi tidak cocok.",
@@ -2118,21 +3989,15 @@ class AuthController extends Controller
                 ->lockForUpdate()
                 ->first();
 
-            if (! $pelanggan) {
+            if (! $pelanggan || $pelanggan->status !== "aktif" || $pelanggan->id_user !== null) {
                 throw ValidationException::withMessages([
-                    "no_hp" => "Nomor HP tidak ditemukan di data pelanggan FCA Net. Hubungi pengelola jika Anda sudah berlangganan.",
+                    "no_hp" => "Data pelanggan tidak dapat didaftarkan. Pastikan nomor HP aktif dan belum memiliki akun, atau hubungi pengelola FCA Net.",
                 ]);
             }
 
-            if ($pelanggan->status !== "aktif") {
+            if (blank($pelanggan->kode_aktivasi) || ! hash_equals(strtoupper($pelanggan->kode_aktivasi), $validated["kode_aktivasi"])) {
                 throw ValidationException::withMessages([
-                    "no_hp" => "Status langganan Anda saat ini nonaktif. Silakan hubungi pengelola FCA Net.",
-                ]);
-            }
-
-            if ($pelanggan->id_user !== null) {
-                throw ValidationException::withMessages([
-                    "no_hp" => "Nomor HP ini sudah terdaftar. Silakan langsung masuk ke akun Anda.",
+                    "kode_aktivasi" => "Kode aktivasi tidak sesuai atau belum tersedia. Silakan minta kode aktivasi kepada pengelola FCA Net.",
                 ]);
             }
 
@@ -2143,15 +4008,17 @@ class AuthController extends Controller
             }
 
             $user = User::create([
-                "nama" => $validated["nama"],
+                // Gunakan nama resmi dari data pelanggan agar konsisten dengan catatan admin
+                "nama" => $pelanggan->nama,
                 "username" => $validated["no_hp"],
                 "password" => Hash::make($validated["password"]),
                 "role" => "pelanggan",
             ]);
 
-            // Tautkan akun user baru ke data pelanggan
+            // Tautkan akun user baru & hanguskan kode aktivasi (sekali pakai)
             $pelanggan->update([
                 "id_user" => $user->id,
+                "kode_aktivasi" => null,
             ]);
 
             return $user;
@@ -2261,7 +4128,24 @@ class Pelanggan extends Model
         'tarif_khusus',
         'status',
         'siklus_tagihan',
+        'kode_aktivasi',
     ];
+
+    /**
+     * Membuat kode aktivasi acak 6 karakter tanpa karakter ambigu (0/O/1/I).
+     */
+    public static function buatKodeAktivasi(): string
+    {
+        $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $kode = '';
+        $max = strlen($chars) - 1;
+
+        for ($i = 0; $i < 6; $i++) {
+            $kode .= $chars[random_int(0, $max)];
+        }
+
+        return $kode;
+    }
 
     protected function casts(): array
     {
@@ -2477,6 +4361,11 @@ class Tagihan extends Model
         return max(0, $this->jumlah_tagihan - $this->total_terbayar);
     }
 
+    public function getLebihBayarAttribute(): int
+    {
+        return max(0, $this->total_terbayar - $this->jumlah_tagihan);
+    }
+
     /**
      * Aturan status dinamis sesuai Proposal Bagian 5.2:
      * 1. lunas        : total pembayaran >= jumlah_tagihan
@@ -2546,6 +4435,7 @@ class Tagihan extends Model
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -2582,7 +4472,7 @@ class User extends Authenticatable
         return $this->role === 'pelanggan';
     }
 
-    public function pelanggan()
+    public function pelanggan(): HasOne
     {
         return $this->hasOne(Pelanggan::class, 'id_user');
     }
@@ -2624,13 +4514,14 @@ namespace App\Services;
 use App\Models\Pelanggan;
 use App\Models\Tagihan;
 use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 class TagihanGeneratorService
 {
     /**
      * Membuat tagihan bulanan untuk seluruh pelanggan aktif pada periode tertentu (YYYY-MM).
-     * Aman dipanggil berkali-kali karena otomatis melewati pelanggan yang sudah punya tagihan.
+     * Aman dipanggil berkali-kali maupun bersamaan karena memakai firstOrCreate + tangkap unique constraint.
      *
      * @return array{periode: string, dibuat: int, dilewati: int}
      */
@@ -2640,11 +4531,6 @@ class TagihanGeneratorService
         $awalBulan = Carbon::parse($periode . '-01');
 
         return DB::transaction(function () use ($periode, $awalBulan) {
-            // Ambil ID pelanggan yang sudah punya tagihan pada periode ini dalam 1 query
-            $sudahAdaIds = Tagihan::where('periode', $periode)
-                ->pluck('id_pelanggan')
-                ->flip();
-
             $pelanggansAktif = Pelanggan::with('paket')
                 ->where('status', 'aktif')
                 ->get();
@@ -2653,23 +4539,30 @@ class TagihanGeneratorService
             $dilewati = 0;
 
             foreach ($pelanggansAktif as $pelanggan) {
-                if (isset($sudahAdaIds[$pelanggan->id])) {
-                    $dilewati++;
-                    continue;
-                }
-
                 $jatuhTempo = $awalBulan->copy()
                     ->day((int) $pelanggan->siklus_tagihan) // 5 atau 21
                     ->toDateString();
 
-                Tagihan::create([
-                    'id_pelanggan' => $pelanggan->id,
-                    'periode' => $periode,
-                    'jumlah_tagihan' => $pelanggan->tarif_aktif,
-                    'jatuh_tempo' => $jatuhTempo,
-                ]);
+                try {
+                    $tagihan = Tagihan::firstOrCreate(
+                        [
+                            'id_pelanggan' => $pelanggan->id,
+                            'periode' => $periode,
+                        ],
+                        [
+                            'jumlah_tagihan' => $pelanggan->tarif_aktif,
+                            'jatuh_tempo' => $jatuhTempo,
+                        ]
+                    );
 
-                $dibuat++;
+                    if ($tagihan->wasRecentlyCreated) {
+                        $dibuat++;
+                    } else {
+                        $dilewati++;
+                    }
+                } catch (UniqueConstraintViolationException) {
+                    $dilewati++;
+                }
             }
 
             return [
@@ -2842,7 +4735,7 @@ return [
     |
     */
 
-    'locale' => env('APP_LOCALE', 'en'),
+    'locale' => env('APP_LOCALE', 'id'),
 
     'fallback_locale' => env('APP_FALLBACK_LOCALE', 'en'),
 
@@ -4506,19 +6399,24 @@ class PaketSeeder extends Seeder
     {
         $daftarPaket = [
             [
+                'nama_paket' => 'Paket 15/25 Mbps',
+                'kecepatan_mbps' => '15/25',
+                'tarif_standar' => 100000,
+            ],
+            [
                 'nama_paket' => 'Paket 20/25 Mbps',
                 'kecepatan_mbps' => '20/25',
-                'tarif_standar' => 75000,
+                'tarif_standar' => 100000,
             ],
             [
                 'nama_paket' => 'Paket 25/35 Mbps',
                 'kecepatan_mbps' => '25/35',
-                'tarif_standar' => 100000,
+                'tarif_standar' => 130000,
             ],
             [
                 'nama_paket' => 'Paket 35/50 Mbps',
                 'kecepatan_mbps' => '35/50',
-                'tarif_standar' => 130000,
+                'tarif_standar' => 150000,
             ],
         ];
 
@@ -4539,6 +6437,7 @@ namespace Database\Seeders;
 
 use App\Models\Paket;
 use App\Models\Pelanggan;
+use App\Models\User;
 use Illuminate\Database\Seeder;
 
 class PelangganSeeder extends Seeder
@@ -4552,7 +6451,21 @@ class PelangganSeeder extends Seeder
             return;
         }
 
+        // Akun demo pelanggan dari UserSeeder harus tertaut ke data pelanggan
+        // agar dashboard pelanggan menampilkan data, bukan pesan "belum terhubung".
+        $demoUser = User::where('username', '081234567890')->first();
+
         $samples = [
+            [
+                'nama' => 'Pelanggan Uji Coba',
+                'no_hp' => '081234567890',
+                'alamat' => 'Dusun Karangpakis RT 02 / RW 02',
+                'id_paket' => $paketDasar->id,
+                'tarif_khusus' => null,
+                'status' => 'aktif',
+                'siklus_tagihan' => 5,
+                'id_user' => $demoUser?->id,
+            ],
             [
                 'nama' => 'Budi Santoso',
                 'no_hp' => '085711112222',
@@ -4741,6 +6654,147 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     });
+
+    // Pengiriman Pengingat WhatsApp via fetch agar log tersimpan dulu sebelum membuka tab WA & reload
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+
+    const showWaFeedback = (message, tone = 'error', linkUrl = null) => {
+        let container = document.querySelector('[data-wa-feedback]');
+        if (!container) {
+            container = document.createElement('div');
+            container.setAttribute('data-wa-feedback', '');
+            container.setAttribute('role', 'alert');
+            const mainInner = document.querySelector('main > div');
+            if (mainInner) {
+                mainInner.prepend(container);
+            }
+        }
+
+        const isSuccess = tone === 'success';
+        container.className = isSuccess
+            ? 'rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 flex flex-wrap items-center justify-between gap-2'
+            : 'rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex flex-wrap items-center justify-between gap-2';
+
+        container.innerHTML = '';
+        const textSpan = document.createElement('span');
+        textSpan.textContent = message;
+        container.appendChild(textSpan);
+
+        if (linkUrl) {
+            const link = document.createElement('a');
+            link.href = linkUrl;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.className = 'font-semibold underline underline-offset-4 hover:opacity-80';
+            link.textContent = 'Buka WhatsApp sekarang';
+            container.appendChild(link);
+        }
+    };
+
+    document.querySelectorAll('form[data-wa-reminder-form]').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            const submitBtn = form.querySelector('button[type="submit"]');
+            const originalText = submitBtn ? submitBtn.textContent : '';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Mencatat...';
+            }
+
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        ...(csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}),
+                    },
+                    body: new FormData(form),
+                });
+
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok || !data.ok || !data.wa_url) {
+                    showWaFeedback(data.message || 'Gagal mencatat pengingat WhatsApp. Silakan coba lagi.', 'error');
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = originalText;
+                    }
+                    return;
+                }
+
+                const popup = window.open(data.wa_url, '_blank', 'noopener,noreferrer');
+                if (popup) {
+                    window.location.reload();
+                } else {
+                    showWaFeedback(
+                        'Log pengingat sudah tercatat, tetapi browser memblokir tab baru.',
+                        'success',
+                        data.wa_url
+                    );
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Kirim Ulang WA';
+                    }
+                }
+            } catch {
+                showWaFeedback('Terjadi gangguan koneksi saat mencatat pengingat WhatsApp.', 'error');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = originalText;
+                }
+            }
+        });
+    });
+
+    // Modal konfirmasi pembatalan pembayaran
+    const batalModal = document.querySelector('[data-batal-modal]');
+    if (batalModal) {
+        const batalForm = batalModal.querySelector('[data-batal-form]');
+        const batalInfo = batalModal.querySelector('[data-batal-info]');
+        const batalReason = batalModal.querySelector('[data-batal-reason]');
+
+        const closeModal = () => {
+            batalModal.classList.add('hidden');
+            batalModal.setAttribute('aria-hidden', 'true');
+            if (batalReason) {
+                batalReason.value = '';
+            }
+        };
+
+        document.querySelectorAll('[data-open-batal-modal]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (batalForm) {
+                    batalForm.action = btn.dataset.action || '';
+                }
+                if (batalInfo) {
+                    batalInfo.textContent = btn.dataset.info || '';
+                }
+                batalModal.classList.remove('hidden');
+                batalModal.setAttribute('aria-hidden', 'false');
+                if (batalReason) {
+                    batalReason.focus();
+                }
+            });
+        });
+
+        batalModal.querySelectorAll('[data-close-batal-modal]').forEach((btn) => {
+            btn.addEventListener('click', closeModal);
+        });
+
+        batalModal.addEventListener('click', (event) => {
+            if (event.target === batalModal) {
+                closeModal();
+            }
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !batalModal.classList.contains('hidden')) {
+                closeModal();
+            }
+        });
+    }
 });
 </file>
 
@@ -4869,6 +6923,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <x-stat-card
                 label="Total Terbayar"
                 :value="'Rp' . number_format($rekapTagihan['total_terbayar'], 0, ',', '.')"
+                :subtext="$rekapTagihan['total_lebih_bayar'] > 0 ? 'Lebih bayar: Rp' . number_format($rekapTagihan['total_lebih_bayar'], 0, ',', '.') : null"
                 tone="success"
             />
             <x-stat-card
@@ -4897,7 +6952,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <tr class="hover:bg-slate-50/75 transition">
                                 <td class="px-5 py-3.5">
                                     <p class="font-medium text-slate-900">{{ $t->pelanggan->nama }}</p>
-                                    <p class="text-xs text-slate-500 tabular-nums">{{ $t->pelanggan->no_hp }}</p>
+                                    <p class="text-xs text-slate-500 tabular-nums">{{ $t->pelanggan->no_hp ?: 'No. HP belum ada' }}</p>
                                 </td>
                                 <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">{{ $t->jatuh_tempo->format('d/m/Y') }}</td>
                                 <td class="px-5 py-3.5 text-right text-slate-700 tabular-nums whitespace-nowrap">Rp{{ number_format($t->jumlah_tagihan, 0, ',', '.') }}</td>
@@ -4934,7 +6989,16 @@ document.addEventListener('DOMContentLoaded', () => {
         subtitle="Pantau status pembayaran seluruh pelanggan dari Januari hingga Desember dalam satu tampilan buku kas."
     >
         <x-slot:actions>
-            <x-button :href="route('admin.laporan.export-matriks', ['tahun' => $tahun])" variant="secondary" size="sm">
+            <x-button
+                :href="route('admin.laporan.export-matriks', array_filter([
+                    'tahun' => $tahun,
+                    'search' => request('search'),
+                    'siklus_tagihan' => request('siklus_tagihan'),
+                    'status' => request('status'),
+                ], fn ($v) => filled($v)))"
+                variant="secondary"
+                size="sm"
+            >
                 Unduh CSV ({{ $tahun }})
             </x-button>
         </x-slot:actions>
@@ -5040,15 +7104,26 @@ document.addEventListener('DOMContentLoaded', () => {
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200">
+                    @php
+                        $formatRingkas = function (int $nominal): string {
+                            if ($nominal >= 1000 && $nominal % 1000 === 0) {
+                                return number_format($nominal / 1000, 0, ',', '.') . 'rb';
+                            }
+                            if ($nominal >= 1000) {
+                                return rtrim(rtrim(number_format($nominal / 1000, 2, ',', '.'), '0'), ',') . 'rb';
+                            }
+                            return 'Rp' . number_format($nominal, 0, ',', '.');
+                        };
+                    @endphp
                     @forelse ($pelanggans as $p)
                         <tr class="group hover:bg-slate-50/60">
                             <td class="sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-r border-slate-200 px-4 py-2.5 text-left">
                                 <p class="font-medium text-slate-900 whitespace-nowrap">{{ $p->nama }}</p>
-                                <p class="text-[11px] text-slate-500 whitespace-nowrap">{{ $p->no_hp }} &bull; {{ $p->paket->kecepatan_mbps }} Mbps</p>
+                                <p class="text-[11px] text-slate-500 whitespace-nowrap">{{ $p->no_hp ?: 'Belum ada HP' }} &bull; {{ $p->paket->kecepatan_mbps }} Mbps</p>
                             </td>
                             <td class="px-3 py-2.5 text-center text-slate-600 whitespace-nowrap">Tgl {{ $p->siklus_tagihan }}</td>
                             <td class="px-3 py-2.5 text-right font-medium text-slate-700 tabular-nums whitespace-nowrap border-r border-slate-200">
-                                {{ number_format($p->tarif_aktif / 1000, 0) }}rb
+                                {{ $formatRingkas($p->tarif_aktif) }}
                             </td>
 
                             @foreach ($daftarBulan as $angkaBulan => $namaBulan)
@@ -5079,12 +7154,12 @@ document.addEventListener('DOMContentLoaded', () => {
                                            title="Klik untuk melihat rincian atau mencatat pembayaran"
                                            class="block rounded-md px-1.5 py-1.5 transition {{ $cellClass }}">
                                             @if ($tagihanSel->status_kode === 'lunas')
-                                                <span class="font-semibold tabular-nums whitespace-nowrap">&#10003; {{ number_format($tagihanSel->total_terbayar / 1000, 0) }}rb</span>
+                                                <span class="font-semibold tabular-nums whitespace-nowrap">&#10003; {{ $formatRingkas($tagihanSel->total_terbayar) }}</span>
                                                 @if ($labelMetode)
                                                     <span class="block text-[10px] opacity-80">{{ $labelMetode }}</span>
                                                 @endif
                                             @elseif ($tagihanSel->status_kode === 'kurang_bayar')
-                                                <span class="font-semibold tabular-nums whitespace-nowrap">-{{ number_format($tagihanSel->sisa_tagihan / 1000, 0) }}rb</span>
+                                                <span class="font-semibold tabular-nums whitespace-nowrap">-{{ $formatRingkas($tagihanSel->sisa_tagihan) }}</span>
                                                 @if ($labelMetode)
                                                     <span class="block text-[10px] opacity-80">{{ $labelMetode }}</span>
                                                 @endif
@@ -5297,9 +7372,11 @@ document.addEventListener('DOMContentLoaded', () => {
             type="text"
             inputmode="tel"
             :value="old('no_hp', $pelanggan?->no_hp)"
-            placeholder="08xxxxxxxxxx"
-            hint="Gunakan nomor HP Indonesia yang aktif (contoh: 081234567890)."
-            required
+            placeholder="08xxxxxxxxxx (boleh dikosongkan sementara)"
+            :hint="$pelanggan?->id_user
+                ? 'Wajib diisi karena pelanggan ini sudah memiliki akun portal.'
+                : 'Opsional untuk pelanggan impor CSV. Wajib diisi sebelum mengirim pengingat WA atau aktivasi akun.'"
+            :required="(bool) $pelanggan?->id_user"
         />
     </div>
 
@@ -5386,12 +7463,38 @@ document.addEventListener('DOMContentLoaded', () => {
         back-label="Kembali ke Data Pelanggan"
     />
 
-    <div class="max-w-2xl bg-white border border-slate-200 rounded-xl p-6 shadow-2xs">
-        <form action="{{ route('admin.pelanggan.update', $pelanggan) }}" method="POST">
-            @csrf
-            @method('PUT')
-            @include('admin.pelanggan._form', ['pelanggan' => $pelanggan])
-        </form>
+    <div class="max-w-2xl space-y-6">
+        <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-2xs">
+            <form action="{{ route('admin.pelanggan.update', $pelanggan) }}" method="POST">
+                @csrf
+                @method('PUT')
+                @include('admin.pelanggan._form', ['pelanggan' => $pelanggan])
+            </form>
+        </div>
+
+        @if (! $pelanggan->id_user)
+            <section class="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div class="space-y-1">
+                    <h2 class="text-sm font-semibold text-slate-900">Aktivasi Akun Portal Pelanggan</h2>
+                    @if ($pelanggan->kode_aktivasi)
+                        <p class="text-xs text-slate-600">
+                            Kode aktivasi saat ini:
+                            <span class="ml-1 inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 font-mono text-sm font-semibold tracking-widest text-slate-900">{{ $pelanggan->kode_aktivasi }}</span>
+                        </p>
+                        <p class="text-xs text-slate-500">Berikan kode ini bersama nomor HP terdaftar agar pelanggan dapat mendaftar secara aman. Kode hangus otomatis setelah dipakai.</p>
+                    @else
+                        <p class="text-xs text-slate-500">Belum ada kode aktivasi untuk pelanggan ini. Buat kode sebelum pelanggan mendaftar akun portal.</p>
+                    @endif
+                </div>
+                <form action="{{ route('admin.pelanggan.kode-aktivasi', $pelanggan) }}" method="POST" class="shrink-0">
+                    @csrf
+                    @method('PATCH')
+                    <x-button type="submit" variant="secondary" size="sm">
+                        {{ $pelanggan->kode_aktivasi ? 'Acak Ulang Kode' : 'Buat Kode Aktivasi' }}
+                    </x-button>
+                </form>
+            </section>
+        @endif
     </div>
 </x-layouts.app>
 </file>
@@ -5505,7 +7608,13 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <p class="font-medium text-slate-900">{{ $p->nama }}</p>
                                 <p class="text-xs text-slate-500 line-clamp-1">{{ $p->alamat }}</p>
                             </td>
-                            <td class="px-5 py-3.5 text-slate-700 whitespace-nowrap tabular-nums">{{ $p->no_hp }}</td>
+                            <td class="px-5 py-3.5 text-slate-700 whitespace-nowrap tabular-nums">
+                                @if ($p->no_hp)
+                                    {{ $p->no_hp }}
+                                @else
+                                    <span class="text-slate-400 italic">Belum ada</span>
+                                @endif
+                            </td>
                             <td class="px-5 py-3.5 text-slate-700 whitespace-nowrap">
                                 {{ $p->paket->nama_paket }}
                                 <span class="text-xs text-slate-500">({{ $p->paket->kecepatan_mbps }} Mbps)</span>
@@ -5525,6 +7634,9 @@ document.addEventListener('DOMContentLoaded', () => {
                                     <span class="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700">Terdaftar</span>
                                 @else
                                     <span class="text-slate-400">Belum Daftar</span>
+                                    @if ($p->kode_aktivasi)
+                                        <span class="block text-[11px] font-mono text-slate-600 mt-0.5">Kode: {{ $p->kode_aktivasi }}</span>
+                                    @endif
                                 @endif
                             </td>
                             <td class="px-5 py-3.5 text-right whitespace-nowrap">
@@ -5532,7 +7644,12 @@ document.addEventListener('DOMContentLoaded', () => {
                                     <x-button :href="route('admin.pelanggan.edit', $p)" variant="secondary" size="xs">
                                         Edit
                                     </x-button>
-                                    <form action="{{ route('admin.pelanggan.toggle-status', $p) }}" method="POST" class="inline">
+                                    <form
+                                        action="{{ route('admin.pelanggan.toggle-status', $p) }}"
+                                        method="POST"
+                                        class="inline"
+                                        onsubmit="return confirm({{ json_encode($p->isAktif() ? 'Nonaktifkan pelanggan ' . $p->nama . '? Pelanggan tidak akan dibuatkan tagihan baru.' : 'Aktifkan kembali pelanggan ' . $p->nama . '?') }})"
+                                    >
                                         @csrf
                                         @method('PATCH')
                                         <x-button
@@ -5654,7 +7771,7 @@ document.addEventListener('DOMContentLoaded', () => {
     @if ($ringkasan)
         <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <x-stat-card
-                label="Belum Lunas ({{ $periode }})"
+                label="Belum Lunas ({{ $ringkasan['periode_label'] }})"
                 :value="$ringkasan['total_belum_lunas']"
             />
             <x-stat-card
@@ -5690,7 +7807,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <tr class="hover:bg-slate-50/75 transition">
                             <td class="px-5 py-3.5">
                                 <p class="font-medium text-slate-900">{{ $t->pelanggan->nama }}</p>
-                                <p class="text-xs text-slate-500 tabular-nums">{{ $t->pelanggan->no_hp }}</p>
+                                <p class="text-xs text-slate-500 tabular-nums">{{ $t->pelanggan->no_hp ?: 'No. HP belum ada' }}</p>
                             </td>
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <p class="text-slate-900">{{ $t->periode_label }}</p>
@@ -5715,17 +7832,22 @@ document.addEventListener('DOMContentLoaded', () => {
                                 @endif
                             </td>
                             <td class="px-5 py-3.5 text-right whitespace-nowrap">
-                                {{-- target="_blank" membuka WhatsApp di tab baru sambil mencatat log di DB --}}
-                                <form action="{{ route('admin.pengingat.kirim', $t) }}" method="POST" target="_blank" onsubmit="setTimeout(() => window.location.reload(), 800)" class="inline">
-                                    @csrf
-                                    <x-button
-                                        type="submit"
-                                        :variant="$terakhir ? 'secondary' : 'success'"
-                                        size="xs"
-                                    >
-                                        {{ $terakhir ? 'Kirim Ulang WA' : 'Kirim Pengingat WA' }}
+                                @if (filled($t->pelanggan->no_hp))
+                                    <form action="{{ route('admin.pengingat.kirim', $t) }}" method="POST" data-wa-reminder-form class="inline">
+                                        @csrf
+                                        <x-button
+                                            type="submit"
+                                            :variant="$terakhir ? 'secondary' : 'success'"
+                                            size="xs"
+                                        >
+                                            {{ $terakhir ? 'Kirim Ulang WA' : 'Kirim Pengingat WA' }}
+                                        </x-button>
+                                    </form>
+                                @else
+                                    <x-button :href="route('admin.pelanggan.edit', $t->pelanggan)" variant="secondary" size="xs" title="Lengkapi nomor HP pelanggan terlebih dahulu">
+                                        No. HP Kosong
                                     </x-button>
-                                </form>
+                                @endif
                             </td>
                         </tr>
                     @empty
@@ -5855,7 +7977,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
                 <div>
                     <span class="text-slate-500">Periode:</span>
-                    <strong class="text-slate-900 ml-1">{{ $periode }}</strong>
+                    <strong class="text-slate-900 ml-1">{{ $ringkasan['periode_label'] }}</strong>
                 </div>
                 <div>
                     <span class="text-slate-500">Total Tagihan:</span>
@@ -5865,6 +7987,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     <span class="text-slate-500">Terbayar:</span>
                     <strong class="text-emerald-700 tabular-nums ml-1">Rp{{ number_format($ringkasan['total_terbayar'], 0, ',', '.') }}</strong>
                 </div>
+                @if ($ringkasan['total_lebih_bayar'] > 0)
+                    <div>
+                        <span class="text-slate-500">Lebih Bayar:</span>
+                        <strong class="text-blue-700 tabular-nums ml-1">Rp{{ number_format($ringkasan['total_lebih_bayar'], 0, ',', '.') }}</strong>
+                    </div>
+                @endif
             </div>
 
             <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -5905,12 +8033,17 @@ document.addEventListener('DOMContentLoaded', () => {
                         <tr class="hover:bg-slate-50/75 transition">
                             <td class="px-5 py-3.5">
                                 <p class="font-medium text-slate-900">{{ $t->pelanggan->nama }}</p>
-                                <p class="text-xs text-slate-500">{{ $t->pelanggan->no_hp }}</p>
+                                <p class="text-xs text-slate-500">{{ $t->pelanggan->no_hp ?: 'No. HP belum ada' }}</p>
                             </td>
                             <td class="px-5 py-3.5 text-slate-700 whitespace-nowrap">{{ $t->periode_label }}</td>
                             <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">{{ $t->jatuh_tempo->format('d/m/Y') }}</td>
                             <td class="px-5 py-3.5 text-right text-slate-700 tabular-nums whitespace-nowrap">Rp{{ number_format($t->jumlah_tagihan, 0, ',', '.') }}</td>
-                            <td class="px-5 py-3.5 text-right text-slate-700 tabular-nums whitespace-nowrap">Rp{{ number_format($t->total_terbayar, 0, ',', '.') }}</td>
+                            <td class="px-5 py-3.5 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                                Rp{{ number_format($t->total_terbayar, 0, ',', '.') }}
+                                @if ($t->lebih_bayar > 0)
+                                    <span class="block text-[11px] font-medium text-blue-700">+Rp{{ number_format($t->lebih_bayar, 0, ',', '.') }} lebih</span>
+                                @endif
+                            </td>
                             <td class="px-5 py-3.5 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">Rp{{ number_format($t->sisa_tagihan, 0, ',', '.') }}</td>
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <x-status-badge :status="$t->status_kode" :label="$t->status_label" />
@@ -5952,12 +8085,18 @@ document.addEventListener('DOMContentLoaded', () => {
         <x-slot:actions>
             <x-status-badge :status="$tagihan->status_kode" :label="$tagihan->status_label" />
             @if ($tagihan->sisa_tagihan > 0)
-                <form action="{{ route('admin.pengingat.kirim', $tagihan) }}" method="POST" target="_blank" onsubmit="setTimeout(() => window.location.reload(), 800)">
-                    @csrf
-                    <x-button type="submit" variant="secondary" size="sm">
-                        Kirim Pengingat WA
+                @if (filled($tagihan->pelanggan->no_hp))
+                    <form action="{{ route('admin.pengingat.kirim', $tagihan) }}" method="POST" data-wa-reminder-form>
+                        @csrf
+                        <x-button type="submit" variant="secondary" size="sm">
+                            Kirim Pengingat WA
+                        </x-button>
+                    </form>
+                @else
+                    <x-button :href="route('admin.pelanggan.edit', $tagihan->pelanggan)" variant="secondary" size="sm" title="Lengkapi nomor HP pelanggan terlebih dahulu">
+                        Lengkapi No. HP untuk WA
                     </x-button>
-                </form>
+                @endif
             @endif
         </x-slot:actions>
     </x-page-header>
@@ -5967,7 +8106,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <x-stat-card
             label="Jatuh Tempo"
             :value="$tagihan->jatuh_tempo->format('d/m/Y')"
-            :subtext="'No. HP: ' . $tagihan->pelanggan->no_hp"
+            :subtext="'No. HP: ' . ($tagihan->pelanggan->no_hp ?: 'Belum ada')"
         />
         <x-stat-card
             label="Jumlah Tagihan"
@@ -5976,6 +8115,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <x-stat-card
             label="Total Terbayar"
             :value="'Rp' . number_format($tagihan->total_terbayar, 0, ',', '.')"
+            :subtext="$tagihan->lebih_bayar > 0 ? 'Lebih bayar: Rp' . number_format($tagihan->lebih_bayar, 0, ',', '.') : null"
             tone="success"
         />
         <x-stat-card
@@ -6082,22 +8222,16 @@ document.addEventListener('DOMContentLoaded', () => {
                                     </td>
                                     <td class="px-4 py-3.5 whitespace-nowrap">
                                         @if (! $bayar->isDibatalkan())
-                                            <form action="{{ route('admin.pembayaran.batal', $bayar) }}" method="POST" class="flex items-center gap-1.5">
-                                                @csrf
-                                                @method('PATCH')
-                                                <input
-                                                    type="text"
-                                                    name="alasan_batal"
-                                                    placeholder="Alasan pembatalan"
-                                                    minlength="3"
-                                                    maxlength="300"
-                                                    required
-                                                    class="w-36 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
-                                                >
-                                                <x-button type="submit" variant="danger-outline" size="xs">
-                                                    Batalkan
-                                                </x-button>
-                                            </form>
+                                            <x-button
+                                                type="button"
+                                                variant="danger-outline"
+                                                size="xs"
+                                                data-open-batal-modal
+                                                :data-action="route('admin.pembayaran.batal', $bayar)"
+                                                :data-info="'Rp' . number_format($bayar->jumlah_bayar, 0, ',', '.') . ' (' . strtoupper($bayar->metode) . ') tanggal ' . $bayar->tanggal_bayar->format('d/m/Y')"
+                                            >
+                                                Batalkan
+                                            </x-button>
                                         @else
                                             <span class="text-slate-400">-</span>
                                         @endif
@@ -6137,6 +8271,55 @@ document.addEventListener('DOMContentLoaded', () => {
             </section>
         </div>
     </div>
+
+    {{-- Modal Konfirmasi Pembatalan Pembayaran --}}
+    <div
+        data-batal-modal
+        aria-hidden="true"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="batal-modal-title"
+        class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+    >
+        <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+            <div class="space-y-1">
+                <h3 id="batal-modal-title" class="text-base font-semibold text-slate-900">Konfirmasi Pembatalan Pembayaran</h3>
+                <p class="text-xs text-slate-500">
+                    Anda akan membatalkan pembayaran <strong data-batal-info class="text-slate-800"></strong>. Transaksi ini akan tetap tersimpan sebagai riwayat tetapi tidak lagi dihitung.
+                </p>
+            </div>
+
+            <form data-batal-form method="POST" action="" class="space-y-4">
+                @csrf
+                @method('PATCH')
+                <div class="space-y-1.5">
+                    <label for="modal-alasan-batal" class="block text-sm font-medium text-slate-700">
+                        Alasan Pembatalan <span class="text-rose-500">*</span>
+                    </label>
+                    <textarea
+                        id="modal-alasan-batal"
+                        name="alasan_batal"
+                        data-batal-reason
+                        rows="3"
+                        minlength="3"
+                        maxlength="300"
+                        required
+                        placeholder="Contoh: Salah input nominal atau duplikat catatan"
+                        class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                    ></textarea>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <x-button type="button" variant="secondary" size="sm" data-close-batal-modal>
+                        Batal
+                    </x-button>
+                    <x-button type="submit" variant="danger" size="sm">
+                        Ya, Batalkan Pembayaran
+                    </x-button>
+                </div>
+            </form>
+        </div>
+    </div>
 </x-layouts.app>
 </file>
 
@@ -6144,7 +8327,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <x-layouts.app title="Dashboard Admin">
     <x-page-header
         title="Dashboard Admin"
-        subtitle="Ringkasan pelanggan, tagihan periode {{ $ringkasanTagihan['periode'] }}, dan daftar tunggakan."
+        subtitle="Ringkasan pelanggan, tagihan periode {{ $ringkasanTagihan['periode_label'] }}, dan daftar tunggakan."
     >
         <x-slot:actions>
             <x-button :href="route('admin.tagihan.index')" variant="secondary" size="sm">
@@ -6169,9 +8352,9 @@ document.addEventListener('DOMContentLoaded', () => {
             subtext="Tanggal 5 ({{ $siklus5 }}) • Tanggal 21 ({{ $siklus21 }})"
         />
         <x-stat-card
-            label="Tagihan Periode {{ $ringkasanTagihan['periode'] }}"
+            label="Tagihan {{ $ringkasanTagihan['periode_label'] }}"
             :value="'Rp' . number_format($ringkasanTagihan['total_nominal'], 0, ',', '.')"
-            :subtext="'Terbayar: Rp' . number_format($ringkasanTagihan['total_terbayar'], 0, ',', '.') . ' • Sisa: Rp' . number_format($ringkasanTagihan['total_sisa'], 0, ',', '.')"
+            :subtext="'Terbayar: Rp' . number_format($ringkasanTagihan['total_terbayar'], 0, ',', '.') . ' • Sisa: Rp' . number_format($ringkasanTagihan['total_sisa'], 0, ',', '.') . ($ringkasanTagihan['total_lebih_bayar'] > 0 ? ' • Lebih bayar: Rp' . number_format($ringkasanTagihan['total_lebih_bayar'], 0, ',', '.') : '')"
         />
         <x-stat-card
             label="Kas Masuk Bulan Ini"
@@ -6185,7 +8368,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <section class="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-                <h2 class="text-sm font-semibold text-slate-900">Status Tagihan ({{ $ringkasanTagihan['periode'] }})</h2>
+                <h2 class="text-sm font-semibold text-slate-900">Status Tagihan ({{ $ringkasanTagihan['periode_label'] }})</h2>
                 <p class="text-xs text-slate-500">Total {{ $ringkasanTagihan['jumlah_tagihan'] }} tagihan pada periode ini.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -6217,9 +8400,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 </h2>
                 <p class="text-xs text-slate-500">Menampilkan 15 tagihan menunggak terlama.</p>
             </div>
-            <x-button :href="route('admin.pengingat.index', ['status' => 'menunggak'])" variant="secondary" size="xs">
-                Buka Pengingat WA
-            </x-button>
+            <div class="flex flex-wrap items-center gap-2">
+                <x-button :href="route('admin.tagihan.index', ['periode' => '', 'status' => 'menunggak'])" variant="ghost" size="xs">
+                    Lihat Semua Tunggakan
+                </x-button>
+                <x-button :href="route('admin.pengingat.index', ['status' => 'menunggak', 'periode' => ''])" variant="secondary" size="xs">
+                    Buka Pengingat WA
+                </x-button>
+            </div>
         </div>
 
         <div class="overflow-x-auto">
@@ -6238,7 +8426,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <tr class="hover:bg-slate-50/75 transition">
                             <td class="px-5 py-3.5">
                                 <p class="font-medium text-slate-900">{{ $t->pelanggan->nama }}</p>
-                                <p class="text-xs text-slate-500">{{ $t->pelanggan->no_hp }}</p>
+                                <p class="text-xs text-slate-500">{{ $t->pelanggan->no_hp ?: 'No. HP belum ada' }}</p>
                             </td>
                             <td class="px-5 py-3.5 text-slate-700 whitespace-nowrap">{{ $t->periode_label }}</td>
                             <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">{{ $t->jatuh_tempo->format('d/m/Y') }}</td>
@@ -6331,25 +8519,13 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="space-y-6">
         <div class="space-y-1">
             <h1 class="text-xl font-semibold tracking-tight text-slate-900">Daftar Akun Pelanggan</h1>
-            <p class="text-sm text-slate-500">Gunakan nomor HP yang sudah terdaftar pada data pelanggan FCA Net.</p>
+            <p class="text-sm text-slate-500">Masukkan nomor HP yang terdaftar dan kode aktivasi dari pengelola FCA Net.</p>
         </div>
 
         <x-flash-messages />
 
         <form action="{{ route('register.process') }}" method="POST" class="space-y-4">
             @csrf
-
-            <x-form.input
-                name="nama"
-                label="Nama Lengkap"
-                type="text"
-                :value="old('nama')"
-                placeholder="Masukkan nama lengkap"
-                autocomplete="name"
-                maxlength="150"
-                required
-                autofocus
-            />
 
             <x-form.input
                 name="no_hp"
@@ -6360,6 +8536,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 placeholder="08xxxxxxxxxx"
                 autocomplete="tel"
                 hint="Nomor HP ini akan digunakan untuk masuk ke akun Anda."
+                required
+                autofocus
+            />
+
+            <x-form.input
+                name="kode_aktivasi"
+                label="Kode Aktivasi"
+                type="text"
+                :value="old('kode_aktivasi')"
+                placeholder="Contoh: A7K9M2"
+                maxlength="20"
+                class="uppercase tracking-widest font-mono"
+                hint="Minta kode aktivasi 6 karakter kepada admin FCA Net untuk memverifikasi nomor Anda."
                 required
             />
 
@@ -6561,6 +8750,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title }} — FCA Net</title>
     @fonts
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -6629,7 +8819,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             data-mobile-menu-toggle
                             aria-expanded="false"
                             aria-label="Buka menu navigasi"
-                            class="lg:hidden inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition">
+                            class="{{ $isAdmin ? 'lg:hidden' : 'sm:hidden' }} inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition">
                         <svg data-icon-open class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
                         </svg>
@@ -6642,7 +8832,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
 
         {{-- Mobile Navigation Drawer --}}
-        <div data-mobile-menu class="hidden lg:hidden border-t border-slate-200 bg-white">
+        <div data-mobile-menu class="hidden {{ $isAdmin ? 'lg:hidden' : 'sm:hidden' }} border-t border-slate-200 bg-white">
             <div class="max-w-7xl mx-auto px-4 py-3 space-y-1">
                 @if ($isAdmin)
                     @foreach ($adminNav as $item)
@@ -7456,6 +9646,8 @@ Route::middleware(["auth", "role:admin"])
             ->except(["show", "destroy"]);
         Route::patch("pelanggan/{pelanggan}/toggle-status", [PelangganController::class, "toggleStatus"])
             ->name("pelanggan.toggle-status");
+        Route::patch("pelanggan/{pelanggan}/kode-aktivasi", [PelangganController::class, "generateKodeAktivasi"])
+            ->name("pelanggan.kode-aktivasi");
 
 
         Route::get("/tagihan", [TagihanController::class, "index"])
@@ -7585,7 +9777,7 @@ class ExampleTest extends TestCase
     {
         $response = $this->get('/');
 
-        $response->assertStatus(200);
+        $response->assertRedirect(route('login'));
     }
 }
 </file>
@@ -7650,7 +9842,7 @@ APP_KEY=
 APP_DEBUG=true
 APP_URL=http://localhost:8000
 
-APP_LOCALE=en
+APP_LOCALE=id
 APP_FALLBACK_LOCALE=en
 APP_FAKER_LOCALE=en_US
 
@@ -8031,67 +10223,6 @@ Boost replaces these bootstrap instructions with guidelines tailored to the appl
 </phpunit>
 </file>
 
-<file path="README.md">
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
-
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
-
-## About Laravel
-
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
-
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
-
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
-```
-
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
-
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
-</file>
-
 <file path="vite.config.js">
 import { defineConfig } from 'vite';
 import laravel from 'laravel-vite-plugin';
@@ -8117,6 +10248,181 @@ export default defineConfig({
         },
     },
 });
+</file>
+
+<file path="README.md">
+# FCA Net: Sistem Informasi Billing & Administrasi Jaringan Internet
+
+Aplikasi web untuk digitalisasi administrasi pelanggan WiFi lokal **FCA Net Karangpakis**, meliputi pengelolaan data pelanggan, paket internet, tagihan bulanan otomatis, pencatatan pembayaran, pengingat tagihan via WhatsApp, serta laporan bulanan.
+
+Proyek ini dibuat untuk mata kuliah **Software Development**, Program Studi Teknik Informatika, Fakultas Teknik dan Ilmu Komputer, Universitas Nusantara PGRI Kediri.
+
+## Latar Belakang
+
+FCA Net melayani sekitar 220 pelanggan dengan dua siklus jatuh tempo, yaitu tanggal **5** dan **21** setiap bulan. Sebelumnya pembayaran dicatat manual di buku sehingga status lunas/menunggak sulit dipastikan dan rekap memakan waktu. Aplikasi ini menggantikan pencatatan manual tersebut tanpa mengubah layanan jaringan.
+
+## Fitur
+
+### Autentikasi & Peran
+- Login untuk **admin** dan **pelanggan** (pelanggan menggunakan nomor HP sebagai username).
+- Registrasi mandiri pelanggan dengan verifikasi nomor HP terhadap data pelanggan aktif yang belum memiliki akun.
+- Pembatasan akses berbasis peran (`admin` / `pelanggan`) dan throttling percobaan login/registrasi.
+
+### Admin
+- **Dashboard**: ringkasan jumlah pelanggan, paket, tagihan bulan berjalan, kas masuk, dan daftar penunggak.
+- **Manajemen Paket**: tambah, ubah, hapus paket beserta kecepatan (Mbps) dan tarif standar.
+- **Manajemen Pelanggan**: data pelanggan, paket, tarif khusus (opsional), alamat, nomor HP, siklus tagihan (tanggal 5/21), serta status aktif/nonaktif.
+- **Tagihan Bulanan**: generate tagihan untuk semua pelanggan aktif (manual atau terjadwal otomatis), dengan status dinamis:
+  - `Lunas`: total pembayaran aktif ≥ jumlah tagihan
+  - `Kurang Bayar`: sudah ada pembayaran tetapi belum mencapai jumlah tagihan
+  - `Menunggak`: belum ada pembayaran dan sudah melewati jatuh tempo
+  - `Belum Bayar`: belum ada pembayaran dan belum melewati jatuh tempo
+- **Pembayaran**: pencatatan pembayaran tunai/transfer, termasuk pembayaran sebagian, serta pembatalan pembayaran.
+- **Matriks Pembayaran**: rekap status pembayaran seluruh pelanggan per bulan dalam satu tahun.
+- **Pengingat Tagihan**: kirim pengingat ke pelanggan melalui link WhatsApp (`wa.me`) dengan riwayat pengingat yang tercatat.
+- **Laporan Bulanan**: rekap pendapatan dan tunggakan, serta ekspor CSV untuk matriks pembayaran, pendapatan, dan tunggakan.
+
+### Pelanggan
+- Dashboard ringkasan tagihan dan status pembayaran pribadi.
+- Melihat detail tagihan dan riwayat pembayaran.
+
+## Teknologi
+
+- **Backend**: PHP 8.3+, Laravel 13, Eloquent ORM
+- **Frontend**: Blade, Tailwind CSS 4, Vite 8
+- **Database**: SQLite (default), MySQL, atau PostgreSQL
+- **Pengujian**: PHPUnit 12
+
+## Prasyarat
+
+- PHP `>= 8.3` beserta ekstensi umum Laravel (PDO, mbstring, openssl, dll.)
+- Composer 2
+- Node.js & npm (versi LTS terbaru)
+- Database: SQLite (bawaan), atau MySQL/PostgreSQL bila ingin menggunakan database server
+
+## Instalasi
+
+```bash
+# 1. Clone repository
+git clone https://github.com/Alfiq123/SoftDev_FCA-NET.git
+cd SoftDev_FCA-NET
+
+# 2. Install dependensi PHP
+composer install
+
+# 3. Siapkan environment
+cp .env.example .env
+php artisan key:generate
+
+# 4. Siapkan database (default SQLite)
+touch database/database.sqlite
+
+# 5. Jalankan migrasi dan data awal
+php artisan migrate --seed
+
+# 6. Install dependensi frontend dan build aset
+npm install
+npm run build
+
+# 7. Jalankan server
+php artisan serve
+```
+
+Buka `http://localhost:8000`.
+
+> Alternatif cepat: jalankan `composer setup` untuk install dependensi, membuat `.env`, generate key, migrasi, dan build aset sekaligus (tanpa seeder). Setelah itu jalankan `php artisan db:seed` bila membutuhkan data contoh.
+
+### Menggunakan MySQL/PostgreSQL
+
+Ubah konfigurasi berikut di `.env` sesuai database yang digunakan, lalu jalankan `php artisan migrate --seed`:
+
+```env
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=fcanet
+DB_USERNAME=root
+DB_PASSWORD=
+```
+
+## Menjalankan Mode Pengembangan
+
+```bash
+composer dev
+```
+
+Perintah tersebut menjalankan server Laravel, queue listener, log (`pail`), dan Vite secara bersamaan. Atau jalankan secara terpisah:
+
+```bash
+php artisan serve
+npm run dev
+```
+
+## Akun Demo (Hasil Seeder)
+
+| Peran     | Username        | Password   |
+|-----------|-----------------|------------|
+| Admin     | `admin`         | `admin123` |
+| Pelanggan | `081234567890`  | `12345678` |
+
+> **Penting:** Segera ubah kata sandi akun demo sebelum aplikasi digunakan di lingkungan produksi.
+
+## Perintah Artisan
+
+| Perintah | Keterangan |
+|----------|------------|
+| `php artisan tagihan:generate [periode]` | Membuat tagihan untuk semua pelanggan aktif. `periode` berformat `YYYY-MM` (default: bulan berjalan). Aman dijalankan berulang karena pelanggan yang sudah memiliki tagihan akan dilewati. |
+| `php artisan impor:buku2025 {file?} {--dry-run}` | Impor data pelanggan dan riwayat pembayaran buku catatan tahun 2025 dari CSV. |
+| `php artisan impor:csv {path?} {--dry-run}` | Impor seluruh file CSV pembayaran dengan pola nama `{No}_{Area}{Tahun}-{Siklus}.csv`. |
+| `php artisan schedule:work` | Menjalankan scheduler secara lokal (pengganti cron). |
+| `php artisan test` | Menjalankan pengujian. |
+
+### Penjadwalan Tagihan Otomatis
+
+Tagihan bulanan dijadwalkan otomatis setiap tanggal **1 pukul 00:05 WIB** (`Asia/Jakarta`) melalui `routes/console.php`. Untuk lingkungan produksi, tambahkan cron:
+
+```cron
+* * * * * cd /path/to/SoftDev_FCA-NET && php artisan schedule:run >> /dev/null 2>&1
+```
+
+## Struktur Proyek
+
+```text
+app/
+├── Console/Commands/       # Perintah generate tagihan & impor CSV
+├── Http/Controllers/       # AuthController, Admin/, Pelanggan/
+├── Http/Middleware/        # RoleMiddleware
+├── Models/                 # User, Pelanggan, Paket, Tagihan, Pembayaran, Pengingat
+├── Services/               # TagihanGeneratorService
+└── Support/                # PhoneHelper (normalisasi nomor HP/WhatsApp)
+database/
+├── migrations/             # Skema tabel
+└── seeders/                # Data awal (user, paket, pelanggan contoh)
+resources/views/            # Tampilan Blade (admin, pelanggan, auth, komponen)
+routes/
+├── web.php                 # Routing web
+└── console.php             # Penjadwalan tagihan bulanan
+_Notes/                     # Catatan proyek, skema SQL, dan contoh CSV
+```
+
+## Ruang Lingkup
+
+**Termasuk:** administrasi pelanggan/paket/tarif, tagihan bulanan otomatis, pencatatan pembayaran, pengingat WhatsApp, halaman pelanggan, dashboard, dan laporan bulanan.
+
+**Tidak termasuk:** monitoring perangkat jaringan, pembatasan bandwidth otomatis, dan pembayaran online melalui payment gateway.
+
+## Tim Pengembang
+
+| Nama | NPM | Peran |
+|------|-----|-------|
+| Agastya Sabira Anwar | 2413020091 | Project Manager |
+| Adetya Yanuarico | 2413020072 | Front-End Developer |
+| Muhammad Fauzi Taufiqurahman | 2413020083 | Back-End Developer |
+
+## Catatan
+
+- Dokumentasi bawaan Laravel disimpan di [`README_LARAVEL.md`](README_LARAVEL.md).
+- Dokumen pendukung proyek (peran anggota, skema database, contoh data CSV) tersedia di folder `_Notes/`.
 </file>
 
 </files>

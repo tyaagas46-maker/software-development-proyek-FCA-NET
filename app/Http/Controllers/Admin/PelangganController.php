@@ -60,15 +60,16 @@ class PelangganController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        // Normalisasi no_hp SEBELUM validasi unique
+        // Normalisasi no_hp SEBELUM validasi unique; string kosong disimpan sebagai NULL
+        $normalizedNoHp = PhoneHelper::normalizeLoginIdentifier((string) $request->input('no_hp', ''));
         $request->merge([
-            'no_hp' => PhoneHelper::normalizeLoginIdentifier((string) $request->input('no_hp', '')),
+            'no_hp' => $normalizedNoHp !== '' ? $normalizedNoHp : null,
         ]);
 
         $validated = $request->validate([
             'nama' => ['required', 'string', 'max:150'],
             'no_hp' => [
-                'required',
+                'nullable',
                 'string',
                 'regex:/^08[0-9]{7,13}$/',
                 Rule::unique('pelanggan', 'no_hp'),
@@ -82,7 +83,6 @@ class PelangganController extends Controller
         ], [
             'nama.required' => 'Nama lengkap wajib diisi.',
             'nama.max' => 'Nama lengkap maksimal 150 karakter.',
-            'no_hp.required' => 'Nomor HP wajib diisi.',
             'no_hp.regex' => 'Format nomor HP tidak valid. Gunakan nomor HP Indonesia (contoh: 081234567890).',
             'no_hp.unique' => 'Nomor HP tersebut sudah digunakan.',
             'alamat.required' => 'Alamat wajib diisi.',
@@ -97,6 +97,8 @@ class PelangganController extends Controller
             'siklus_tagihan.integer' => 'Siklus tagihan harus berupa angka.',
             'siklus_tagihan.in' => 'Siklus tagihan hanya boleh tanggal 5 atau 21.',
         ]);
+
+        $validated['kode_aktivasi'] = Pelanggan::buatKodeAktivasi();
 
         Pelanggan::create($validated);
 
@@ -113,14 +115,18 @@ class PelangganController extends Controller
 
     public function update(Request $request, Pelanggan $pelanggan): RedirectResponse
     {
+        $normalizedNoHp = PhoneHelper::normalizeLoginIdentifier((string) $request->input('no_hp', ''));
         $request->merge([
-            'no_hp' => PhoneHelper::normalizeLoginIdentifier((string) $request->input('no_hp', '')),
+            'no_hp' => $normalizedNoHp !== '' ? $normalizedNoHp : null,
         ]);
+
+        $punyaAkun = $pelanggan->id_user !== null;
 
         $validated = $request->validate([
             'nama' => ['required', 'string', 'max:150'],
             'no_hp' => [
-                'required',
+                Rule::requiredIf($punyaAkun),
+                'nullable',
                 'string',
                 'regex:/^08[0-9]{7,13}$/',
                 Rule::unique('pelanggan', 'no_hp')->ignore($pelanggan->id),
@@ -134,7 +140,7 @@ class PelangganController extends Controller
         ], [
             'nama.required' => 'Nama lengkap wajib diisi.',
             'nama.max' => 'Nama lengkap maksimal 150 karakter.',
-            'no_hp.required' => 'Nomor HP wajib diisi.',
+            'no_hp.required' => 'Nomor HP wajib diisi karena pelanggan ini sudah memiliki akun portal.',
             'no_hp.regex' => 'Format nomor HP tidak valid. Gunakan nomor HP Indonesia (contoh: 081234567890).',
             'no_hp.unique' => 'Nomor HP tersebut sudah digunakan.',
             'alamat.required' => 'Alamat wajib diisi.',
@@ -155,15 +161,28 @@ class PelangganController extends Controller
 
             // Jika pelanggan sudah punya akun login, sinkronkan nama & nomor HP-nya
             if ($pelanggan->id_user && $pelanggan->user) {
-                $pelanggan->user->update([
-                    'nama' => $validated['nama'],
-                    'username' => $validated['no_hp'],
-                ]);
+                $syncData = ['nama' => $validated['nama']];
+                if ($validated['no_hp'] !== null) {
+                    $syncData['username'] = $validated['no_hp'];
+                }
+                $pelanggan->user->update($syncData);
             }
         });
 
         return redirect()->route('admin.pelanggan.index')
             ->with('success', 'Data pelanggan berhasil diperbarui.');
+    }
+
+    public function generateKodeAktivasi(Pelanggan $pelanggan): RedirectResponse
+    {
+        if ($pelanggan->id_user !== null) {
+            return back()->with('error', 'Pelanggan ini sudah memiliki akun portal, kode aktivasi tidak diperlukan.');
+        }
+
+        $kode = Pelanggan::buatKodeAktivasi();
+        $pelanggan->update(['kode_aktivasi' => $kode]);
+
+        return back()->with('success', "Kode aktivasi baru untuk {$pelanggan->nama}: {$kode}");
     }
 
     public function toggleStatus(Pelanggan $pelanggan): RedirectResponse

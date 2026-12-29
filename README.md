@@ -1,58 +1,172 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# FCA Net: Sistem Informasi Billing & Administrasi Jaringan Internet
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Aplikasi web untuk digitalisasi administrasi pelanggan WiFi lokal **FCA Net Karangpakis**, meliputi pengelolaan data pelanggan, paket internet, tagihan bulanan otomatis, pencatatan pembayaran, pengingat tagihan via WhatsApp, serta laporan bulanan.
 
-## About Laravel
+Proyek ini dibuat untuk mata kuliah **Software Development**, Program Studi Teknik Informatika, Fakultas Teknik dan Ilmu Komputer, Universitas Nusantara PGRI Kediri.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Latar Belakang
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+FCA Net melayani sekitar 220 pelanggan dengan dua siklus jatuh tempo, yaitu tanggal **5** dan **21** setiap bulan. Sebelumnya pembayaran dicatat manual di buku sehingga status lunas/menunggak sulit dipastikan dan rekap memakan waktu. Aplikasi ini menggantikan pencatatan manual tersebut tanpa mengubah layanan jaringan.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Fitur
 
-## Learning Laravel
+### Autentikasi & Peran
+- Login untuk **admin** dan **pelanggan** (pelanggan menggunakan nomor HP sebagai username).
+- Registrasi mandiri pelanggan menggunakan nomor HP terdaftar, kode aktivasi dari admin, dan hanya untuk pelanggan aktif yang belum memiliki akun.
+- Pembatasan akses berbasis peran (`admin` / `pelanggan`) dan throttling percobaan login/registrasi.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+### Admin
+- **Dashboard**: ringkasan jumlah pelanggan, paket, tagihan bulan berjalan, kas masuk, dan daftar penunggak.
+- **Manajemen Paket**: tambah, ubah, hapus paket beserta kecepatan (Mbps) dan tarif standar.
+- **Manajemen Pelanggan**: data pelanggan, paket, tarif khusus (opsional), alamat, nomor HP, siklus tagihan (tanggal 5/21), serta status aktif/nonaktif.
+- **Tagihan Bulanan**: generate tagihan untuk semua pelanggan aktif (manual atau terjadwal otomatis), dengan status dinamis:
+  - `Lunas`: total pembayaran aktif ≥ jumlah tagihan
+  - `Kurang Bayar`: sudah ada pembayaran tetapi belum mencapai jumlah tagihan
+  - `Menunggak`: belum ada pembayaran dan sudah melewati jatuh tempo
+  - `Belum Bayar`: belum ada pembayaran dan belum melewati jatuh tempo
+- **Pembayaran**: pencatatan pembayaran tunai/transfer, termasuk pembayaran sebagian, serta pembatalan pembayaran.
+- **Matriks Pembayaran**: rekap status pembayaran seluruh pelanggan per bulan dalam satu tahun.
+- **Pengingat Tagihan**: kirim pengingat ke pelanggan melalui link WhatsApp (`wa.me`) dengan riwayat pengingat yang tercatat.
+- **Laporan Bulanan**: rekap pendapatan dan tunggakan, serta ekspor CSV untuk matriks pembayaran, pendapatan, dan tunggakan.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+### Pelanggan
+- Dashboard ringkasan tagihan dan status pembayaran pribadi.
+- Melihat detail tagihan dan riwayat pembayaran.
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+## Teknologi
 
-## Agentic Development
+- **Backend**: PHP 8.3+, Laravel 13, Eloquent ORM
+- **Frontend**: Blade, Tailwind CSS 4, Vite 8
+- **Database**: SQLite (default), MySQL, atau PostgreSQL
+- **Pengujian**: PHPUnit 12
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+## Prasyarat
+
+- PHP `>= 8.3` beserta ekstensi umum Laravel (PDO, mbstring, openssl, dll.)
+- Composer 2
+- Node.js & npm (versi LTS terbaru)
+- Database: SQLite (bawaan), atau MySQL/PostgreSQL bila ingin menggunakan database server
+
+## Instalasi
 
 ```bash
-composer require laravel/boost --dev
+# 1. Clone repository
+git clone https://github.com/Alfiq123/SoftDev_FCA-NET.git
+cd SoftDev_FCA-NET
 
-php artisan boost:install
+# 2. Install dependensi PHP
+composer install
+
+# 3. Siapkan environment
+cp .env.example .env
+php artisan key:generate
+
+# 4. Siapkan database (default SQLite)
+touch database/database.sqlite
+
+# 5. Jalankan migrasi dan data awal
+php artisan migrate --seed
+
+# 6. Install dependensi frontend dan build aset
+npm install
+npm run build
+
+# 7. Jalankan server
+php artisan serve
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Buka `http://localhost:8000`.
 
-## Contributing
+> Alternatif cepat: jalankan `composer setup` untuk install dependensi, membuat `.env`, generate key, migrasi, dan build aset sekaligus (tanpa seeder). Setelah itu jalankan `php artisan db:seed` bila membutuhkan data contoh.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+### Menggunakan MySQL/PostgreSQL
 
-## Code of Conduct
+Ubah konfigurasi berikut di `.env` sesuai database yang digunakan, lalu jalankan `php artisan migrate --seed`:
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+```env
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=fcanet
+DB_USERNAME=root
+DB_PASSWORD=
+```
 
-## Security Vulnerabilities
+## Menjalankan Mode Pengembangan
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```bash
+composer dev
+```
 
-## License
+Perintah tersebut menjalankan server Laravel, queue listener, log (`pail`), dan Vite secara bersamaan. Atau jalankan secara terpisah:
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```bash
+php artisan serve
+npm run dev
+```
+
+## Akun Demo (Hasil Seeder)
+
+| Peran     | Username        | Password   |
+|-----------|-----------------|------------|
+| Admin     | `admin`         | `admin123` |
+| Pelanggan | `081234567890`  | `12345678` |
+
+> **Penting:** Segera ubah kata sandi akun demo sebelum aplikasi digunakan di lingkungan produksi.
+
+## Perintah Artisan
+
+| Perintah | Keterangan |
+|----------|------------|
+| `php artisan tagihan:generate [periode]` | Membuat tagihan untuk semua pelanggan aktif. `periode` berformat `YYYY-MM` (default: bulan berjalan). Aman dijalankan berulang karena pelanggan yang sudah memiliki tagihan akan dilewati. |
+| `php artisan impor:buku2025 {file?} {--dry-run}` | Impor data pelanggan dan riwayat pembayaran buku catatan tahun 2025 dari CSV. |
+| `php artisan impor:csv {path?} {--dry-run}` | Impor seluruh file CSV pembayaran dengan pola nama `{No}_{Area}{Tahun}-{Siklus}.csv`. |
+| `php artisan schedule:work` | Menjalankan scheduler secara lokal (pengganti cron). |
+| `php artisan test` | Menjalankan pengujian. |
+
+### Penjadwalan Tagihan Otomatis
+
+Tagihan bulanan dijadwalkan otomatis setiap tanggal **1 pukul 00:05 WIB** (`Asia/Jakarta`) melalui `routes/console.php`. Untuk lingkungan produksi, tambahkan cron:
+
+```cron
+* * * * * cd /path/to/SoftDev_FCA-NET && php artisan schedule:run >> /dev/null 2>&1
+```
+
+## Struktur Proyek
+
+```text
+app/
+├── Console/Commands/       # Perintah generate tagihan & impor CSV
+├── Http/Controllers/       # AuthController, Admin/, Pelanggan/
+├── Http/Middleware/        # RoleMiddleware
+├── Models/                 # User, Pelanggan, Paket, Tagihan, Pembayaran, Pengingat
+├── Services/               # TagihanGeneratorService
+└── Support/                # PhoneHelper (normalisasi nomor HP/WhatsApp)
+database/
+├── migrations/             # Skema tabel
+└── seeders/                # Data awal (user, paket, pelanggan contoh)
+resources/views/            # Tampilan Blade (admin, pelanggan, auth, komponen)
+routes/
+├── web.php                 # Routing web
+└── console.php             # Penjadwalan tagihan bulanan
+_Notes/                     # Catatan proyek, skema SQL, dan contoh CSV
+```
+
+## Ruang Lingkup
+
+**Termasuk:** administrasi pelanggan/paket/tarif, tagihan bulanan otomatis, pencatatan pembayaran, pengingat WhatsApp, halaman pelanggan, dashboard, dan laporan bulanan.
+
+**Tidak termasuk:** monitoring perangkat jaringan, pembatasan bandwidth otomatis, dan pembayaran online melalui payment gateway.
+
+## Tim Pengembang
+
+| Nama | NPM | Peran |
+|------|-----|-------|
+| Agastya Sabira Anwar | 2413020091 | Project Manager |
+| Adetya Yanuarico | 2413020072 | Front-End Developer |
+| Muhammad Fauzi Taufiqurahman | 2413020083 | Back-End Developer |
+
+## Catatan
+
+- Dokumentasi bawaan Laravel disimpan di [`README_LARAVEL.md`](README_LARAVEL.md).
+- Dokumen pendukung proyek (peran anggota, skema database, contoh data CSV) tersedia di folder `_Notes/`.

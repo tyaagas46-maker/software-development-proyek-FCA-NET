@@ -1,7 +1,7 @@
 <x-layouts.app title="Dashboard Admin">
     <x-page-header
         title="Dashboard Admin"
-        subtitle="Ringkasan pelanggan, tagihan periode {{ $ringkasanTagihan['periode'] }}, dan daftar tunggakan."
+        subtitle="Ringkasan pelanggan, tagihan periode {{ $ringkasanTagihan['periode_label'] }}, dan daftar tunggakan."
     >
         <x-slot:actions>
             <x-button :href="route('admin.tagihan.index')" variant="secondary" size="sm">
@@ -26,9 +26,9 @@
             subtext="Tanggal 5 ({{ $siklus5 }}) • Tanggal 21 ({{ $siklus21 }})"
         />
         <x-stat-card
-            label="Tagihan Periode {{ $ringkasanTagihan['periode'] }}"
+            label="Tagihan {{ $ringkasanTagihan['periode_label'] }}"
             :value="'Rp' . number_format($ringkasanTagihan['total_nominal'], 0, ',', '.')"
-            :subtext="'Terbayar: Rp' . number_format($ringkasanTagihan['total_terbayar'], 0, ',', '.') . ' • Sisa: Rp' . number_format($ringkasanTagihan['total_sisa'], 0, ',', '.')"
+            :subtext="'Terbayar: Rp' . number_format($ringkasanTagihan['total_terbayar'], 0, ',', '.') . ' • Sisa: Rp' . number_format($ringkasanTagihan['total_sisa'], 0, ',', '.') . ($ringkasanTagihan['total_lebih_bayar'] > 0 ? ' • Lebih bayar: Rp' . number_format($ringkasanTagihan['total_lebih_bayar'], 0, ',', '.') : '')"
         />
         <x-stat-card
             label="Kas Masuk Bulan Ini"
@@ -42,7 +42,7 @@
     <section class="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-                <h2 class="text-sm font-semibold text-slate-900">Status Tagihan ({{ $ringkasanTagihan['periode'] }})</h2>
+                <h2 class="text-sm font-semibold text-slate-900">Status Tagihan ({{ $ringkasanTagihan['periode_label'] }})</h2>
                 <p class="text-xs text-slate-500">Total {{ $ringkasanTagihan['jumlah_tagihan'] }} tagihan pada periode ini.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -74,9 +74,14 @@
                 </h2>
                 <p class="text-xs text-slate-500">Menampilkan 15 tagihan menunggak terlama.</p>
             </div>
-            <x-button :href="route('admin.pengingat.index', ['status' => 'menunggak'])" variant="secondary" size="xs">
-                Buka Pengingat WA
-            </x-button>
+            <div class="flex flex-wrap items-center gap-2">
+                <x-button :href="route('admin.tagihan.index', ['periode' => '', 'status' => 'menunggak'])" variant="ghost" size="xs">
+                    Lihat Semua Tunggakan
+                </x-button>
+                <x-button :href="route('admin.pengingat.index', ['status' => 'menunggak', 'periode' => ''])" variant="secondary" size="xs">
+                    Buka Pengingat WA
+                </x-button>
+            </div>
         </div>
 
         <div class="overflow-x-auto">
@@ -95,7 +100,7 @@
                         <tr class="hover:bg-slate-50/75 transition">
                             <td class="px-5 py-3.5">
                                 <p class="font-medium text-slate-900">{{ $t->pelanggan->nama }}</p>
-                                <p class="text-xs text-slate-500">{{ $t->pelanggan->no_hp }}</p>
+                                <p class="text-xs text-slate-500">{{ $t->pelanggan->no_hp ?: 'No. HP belum ada' }}</p>
                             </td>
                             <td class="px-5 py-3.5 text-slate-700 whitespace-nowrap">{{ $t->periode_label }}</td>
                             <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">{{ $t->jatuh_tempo->format('d/m/Y') }}</td>

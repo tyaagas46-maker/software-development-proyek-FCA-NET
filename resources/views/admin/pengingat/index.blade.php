@@ -85,7 +85,7 @@
     @if ($ringkasan)
         <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <x-stat-card
-                label="Belum Lunas ({{ $periode }})"
+                label="Belum Lunas ({{ $ringkasan['periode_label'] }})"
                 :value="$ringkasan['total_belum_lunas']"
             />
             <x-stat-card
@@ -121,7 +121,7 @@
                         <tr class="hover:bg-slate-50/75 transition">
                             <td class="px-5 py-3.5">
                                 <p class="font-medium text-slate-900">{{ $t->pelanggan->nama }}</p>
-                                <p class="text-xs text-slate-500 tabular-nums">{{ $t->pelanggan->no_hp }}</p>
+                                <p class="text-xs text-slate-500 tabular-nums">{{ $t->pelanggan->no_hp ?: 'No. HP belum ada' }}</p>
                             </td>
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <p class="text-slate-900">{{ $t->periode_label }}</p>
@@ -146,17 +146,22 @@
                                 @endif
                             </td>
                             <td class="px-5 py-3.5 text-right whitespace-nowrap">
-                                {{-- target="_blank" membuka WhatsApp di tab baru sambil mencatat log di DB --}}
-                                <form action="{{ route('admin.pengingat.kirim', $t) }}" method="POST" target="_blank" onsubmit="setTimeout(() => window.location.reload(), 800)" class="inline">
-                                    @csrf
-                                    <x-button
-                                        type="submit"
-                                        :variant="$terakhir ? 'secondary' : 'success'"
-                                        size="xs"
-                                    >
-                                        {{ $terakhir ? 'Kirim Ulang WA' : 'Kirim Pengingat WA' }}
+                                @if (filled($t->pelanggan->no_hp))
+                                    <form action="{{ route('admin.pengingat.kirim', $t) }}" method="POST" data-wa-reminder-form class="inline">
+                                        @csrf
+                                        <x-button
+                                            type="submit"
+                                            :variant="$terakhir ? 'secondary' : 'success'"
+                                            size="xs"
+                                        >
+                                            {{ $terakhir ? 'Kirim Ulang WA' : 'Kirim Pengingat WA' }}
+                                        </x-button>
+                                    </form>
+                                @else
+                                    <x-button :href="route('admin.pelanggan.edit', $t->pelanggan)" variant="secondary" size="xs" title="Lengkapi nomor HP pelanggan terlebih dahulu">
+                                        No. HP Kosong
                                     </x-button>
-                                </form>
+                                @endif
                             </td>
                         </tr>
                     @empty

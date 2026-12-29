@@ -1,3 +1,6 @@
+-- ARSIP RANCANGAN AWAL: Skema database ini sudah usang dan tidak dipakai aplikasi.
+-- Skema resmi yang berlaku ada di folder database/migrations/.
+
 CREATE DATABASE IF NOT EXISTS fcanetmy;
 USE fcanetmy;
 

@@ -7,6 +7,7 @@ use App\Models\Pengingat;
 use App\Models\Tagihan;
 use App\Support\PhoneHelper;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -15,16 +16,25 @@ class PengingatController extends Controller
 {
     public function index(Request $request): View
     {
-        $periode = $request->has('periode')
-            ? trim((string) $request->query('periode'))
-            : now()->format('Y-m');
+        if (! $request->has('periode')) {
+            $periode = now()->format('Y-m');
+        } else {
+            $rawPeriode = trim((string) $request->query('periode'));
+            if ($rawPeriode === '') {
+                $periode = '';
+            } elseif (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $rawPeriode)) {
+                $periode = $rawPeriode;
+            } else {
+                $periode = now()->format('Y-m');
+            }
+        }
 
         $statusTagihan = $request->query('status', 'belum_lunas');
         $statusPengingat = $request->query('status_pengingat', 'semua');
 
         $query = Tagihan::with([
             'pelanggan.paket',
-            'pengingat' => fn ($q) => $q->with('admin')->latest('tanggal_kirim'),
+            'pengingat' => fn ($q) => $q->with('admin')->latest('tanggal_kirim')->latest('id'),
         ])
             ->withCount('pengingat')
             ->withSum(
@@ -73,6 +83,7 @@ class PengingatController extends Controller
             $sudahDiingatkan = (clone $baseUnpaid)->has('pengingat')->count();
 
             $ringkasan = [
+                'periode_label' => Carbon::parse($periode . '-01')->locale('id')->translatedFormat('F Y'),
                 'total_belum_lunas' => $totalBelumLunas,
                 'belum_diingatkan' => $totalBelumLunas - $sudahDiingatkan,
                 'sudah_diingatkan' => $sudahDiingatkan,
@@ -88,16 +99,22 @@ class PengingatController extends Controller
         ));
     }
 
-    public function kirim(Tagihan $tagihan): RedirectResponse
+    public function kirim(Request $request, Tagihan $tagihan): RedirectResponse|JsonResponse
     {
         $tagihan->load(['pelanggan.paket', 'pembayaranAktif']);
 
         if ($tagihan->status_kode === 'lunas') {
-            return back()->with('error', 'Tagihan ini sudah lunas, tidak perlu dikirim pengingat.');
+            $pesanError = 'Tagihan ini sudah lunas, tidak perlu dikirim pengingat.';
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => $pesanError], 422)
+                : back()->with('error', $pesanError);
         }
 
         if (blank($tagihan->pelanggan->no_hp)) {
-            return back()->with('error', 'Nomor HP pelanggan ini belum diisi. Lengkapi di menu Data Pelanggan terlebih dahulu.');
+            $pesanError = 'Nomor HP pelanggan ini belum diisi. Lengkapi di menu Data Pelanggan terlebih dahulu.';
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => $pesanError], 422)
+                : back()->with('error', $pesanError);
         }
 
         // Cegah pencatatan ganda jika admin tidak sengaja klik 2x dalam 1 menit
@@ -117,6 +134,13 @@ class PengingatController extends Controller
         $pesan = $this->buatPesanWhatsApp($tagihan);
         $waUrl = 'https://wa.me/' . $noWa . '?text=' . rawurlencode($pesan);
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'wa_url' => $waUrl,
+            ]);
+        }
+
         return redirect()->away($waUrl);
     }
 
@@ -127,8 +151,9 @@ class PengingatController extends Controller
             ->locale('id')
             ->translatedFormat('F Y');
         $jatuhTempo = $tagihan->jatuh_tempo->format('d/m/Y');
-        $namaPaket = $pelanggan->paket?->kecepatan_mbps
-            ? "Paket {$pelanggan->paket->kecepatan_mbps} Mbps"
+        $kecepatan = $pelanggan->paket?->kecepatan_mbps;
+        $namaPaket = filled($kecepatan) && strtolower((string) $kecepatan) !== 'umum'
+            ? "Paket {$pelanggan->paket->kecepatan_label}"
             : 'WiFi FCA Net';
 
         $formatRp = fn (int $nominal): string => 'Rp' . number_format($nominal, 0, ',', '.');

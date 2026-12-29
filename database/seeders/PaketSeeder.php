@@ -11,19 +11,24 @@ class PaketSeeder extends Seeder
     {
         $daftarPaket = [
             [
+                'nama_paket' => 'Paket 15/25 Mbps',
+                'kecepatan_mbps' => '15/25',
+                'tarif_standar' => 100000,
+            ],
+            [
                 'nama_paket' => 'Paket 20/25 Mbps',
                 'kecepatan_mbps' => '20/25',
-                'tarif_standar' => 75000,
+                'tarif_standar' => 100000,
             ],
             [
                 'nama_paket' => 'Paket 25/35 Mbps',
                 'kecepatan_mbps' => '25/35',
-                'tarif_standar' => 100000,
+                'tarif_standar' => 130000,
             ],
             [
                 'nama_paket' => 'Paket 35/50 Mbps',
                 'kecepatan_mbps' => '35/50',
-                'tarif_standar' => 130000,
+                'tarif_standar' => 150000,
             ],
         ];
 

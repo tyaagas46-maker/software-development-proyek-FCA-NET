@@ -4,7 +4,16 @@
         subtitle="Pantau status pembayaran seluruh pelanggan dari Januari hingga Desember dalam satu tampilan buku kas."
     >
         <x-slot:actions>
-            <x-button :href="route('admin.laporan.export-matriks', ['tahun' => $tahun])" variant="secondary" size="sm">
+            <x-button
+                :href="route('admin.laporan.export-matriks', array_filter([
+                    'tahun' => $tahun,
+                    'search' => request('search'),
+                    'siklus_tagihan' => request('siklus_tagihan'),
+                    'status' => request('status'),
+                ], fn ($v) => filled($v)))"
+                variant="secondary"
+                size="sm"
+            >
                 Unduh CSV ({{ $tahun }})
             </x-button>
         </x-slot:actions>
@@ -110,15 +119,26 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200">
+                    @php
+                        $formatRingkas = function (int $nominal): string {
+                            if ($nominal >= 1000 && $nominal % 1000 === 0) {
+                                return number_format($nominal / 1000, 0, ',', '.') . 'rb';
+                            }
+                            if ($nominal >= 1000) {
+                                return rtrim(rtrim(number_format($nominal / 1000, 2, ',', '.'), '0'), ',') . 'rb';
+                            }
+                            return 'Rp' . number_format($nominal, 0, ',', '.');
+                        };
+                    @endphp
                     @forelse ($pelanggans as $p)
                         <tr class="group hover:bg-slate-50/60">
                             <td class="sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-r border-slate-200 px-4 py-2.5 text-left">
                                 <p class="font-medium text-slate-900 whitespace-nowrap">{{ $p->nama }}</p>
-                                <p class="text-[11px] text-slate-500 whitespace-nowrap">{{ $p->no_hp }} &bull; {{ $p->paket->kecepatan_mbps }} Mbps</p>
+                                <p class="text-[11px] text-slate-500 whitespace-nowrap">{{ $p->no_hp ?: 'Belum ada HP' }} &bull; {{ $p->paket->kecepatan_label }}</p>
                             </td>
                             <td class="px-3 py-2.5 text-center text-slate-600 whitespace-nowrap">Tgl {{ $p->siklus_tagihan }}</td>
                             <td class="px-3 py-2.5 text-right font-medium text-slate-700 tabular-nums whitespace-nowrap border-r border-slate-200">
-                                {{ number_format($p->tarif_aktif / 1000, 0) }}rb
+                                {{ $formatRingkas($p->tarif_aktif) }}
                             </td>
 
                             @foreach ($daftarBulan as $angkaBulan => $namaBulan)
@@ -149,12 +169,12 @@
                                            title="Klik untuk melihat rincian atau mencatat pembayaran"
                                            class="block rounded-md px-1.5 py-1.5 transition {{ $cellClass }}">
                                             @if ($tagihanSel->status_kode === 'lunas')
-                                                <span class="font-semibold tabular-nums whitespace-nowrap">&#10003; {{ number_format($tagihanSel->total_terbayar / 1000, 0) }}rb</span>
+                                                <span class="font-semibold tabular-nums whitespace-nowrap">&#10003; {{ $formatRingkas($tagihanSel->total_terbayar) }}</span>
                                                 @if ($labelMetode)
                                                     <span class="block text-[10px] opacity-80">{{ $labelMetode }}</span>
                                                 @endif
                                             @elseif ($tagihanSel->status_kode === 'kurang_bayar')
-                                                <span class="font-semibold tabular-nums whitespace-nowrap">-{{ number_format($tagihanSel->sisa_tagihan / 1000, 0) }}rb</span>
+                                                <span class="font-semibold tabular-nums whitespace-nowrap">-{{ $formatRingkas($tagihanSel->sisa_tagihan) }}</span>
                                                 @if ($labelMetode)
                                                     <span class="block text-[10px] opacity-80">{{ $labelMetode }}</span>
                                                 @endif

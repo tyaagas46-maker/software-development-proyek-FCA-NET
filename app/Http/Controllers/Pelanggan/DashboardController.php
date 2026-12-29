@@ -42,7 +42,7 @@ class DashboardController extends Controller
         $totalTagihanAktif = $tagihanAktif->sum('sisa_tagihan');
 
         // 2. Riwayat tagihan & pembayaran selama 12 bulan terakhir (inklusif bulan berjalan)
-        $mulaiPeriode = now()->subMonths(11)->format('Y-m');
+        $mulaiPeriode = now()->startOfMonth()->subMonths(11)->format('Y-m');
         $akhirPeriode = now()->format('Y-m');
 
         $riwayatTagihan = Tagihan::where('id_pelanggan', $pelanggan->id)

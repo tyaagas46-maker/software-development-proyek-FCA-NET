@@ -122,6 +122,7 @@
             <x-stat-card
                 label="Total Terbayar"
                 :value="'Rp' . number_format($rekapTagihan['total_terbayar'], 0, ',', '.')"
+                :subtext="$rekapTagihan['total_lebih_bayar'] > 0 ? 'Lebih bayar: Rp' . number_format($rekapTagihan['total_lebih_bayar'], 0, ',', '.') : null"
                 tone="success"
             />
             <x-stat-card
@@ -150,7 +151,7 @@
                             <tr class="hover:bg-slate-50/75 transition">
                                 <td class="px-5 py-3.5">
                                     <p class="font-medium text-slate-900">{{ $t->pelanggan->nama }}</p>
-                                    <p class="text-xs text-slate-500 tabular-nums">{{ $t->pelanggan->no_hp }}</p>
+                                    <p class="text-xs text-slate-500 tabular-nums">{{ $t->pelanggan->no_hp ?: 'No. HP belum ada' }}</p>
                                 </td>
                                 <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">{{ $t->jatuh_tempo->format('d/m/Y') }}</td>
                                 <td class="px-5 py-3.5 text-right text-slate-700 tabular-nums whitespace-nowrap">Rp{{ number_format($t->jumlah_tagihan, 0, ',', '.') }}</td>

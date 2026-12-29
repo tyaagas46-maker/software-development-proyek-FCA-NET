@@ -2,25 +2,13 @@
     <div class="space-y-6">
         <div class="space-y-1">
             <h1 class="text-xl font-semibold tracking-tight text-slate-900">Daftar Akun Pelanggan</h1>
-            <p class="text-sm text-slate-500">Gunakan nomor HP yang sudah terdaftar pada data pelanggan FCA Net.</p>
+            <p class="text-sm text-slate-500">Masukkan nomor HP yang terdaftar dan kode aktivasi dari pengelola FCA Net.</p>
         </div>
 
         <x-flash-messages />
 
         <form action="{{ route('register.process') }}" method="POST" class="space-y-4">
             @csrf
-
-            <x-form.input
-                name="nama"
-                label="Nama Lengkap"
-                type="text"
-                :value="old('nama')"
-                placeholder="Masukkan nama lengkap"
-                autocomplete="name"
-                maxlength="150"
-                required
-                autofocus
-            />
 
             <x-form.input
                 name="no_hp"
@@ -31,6 +19,19 @@
                 placeholder="08xxxxxxxxxx"
                 autocomplete="tel"
                 hint="Nomor HP ini akan digunakan untuk masuk ke akun Anda."
+                required
+                autofocus
+            />
+
+            <x-form.input
+                name="kode_aktivasi"
+                label="Kode Aktivasi"
+                type="text"
+                :value="old('kode_aktivasi')"
+                placeholder="Contoh: A7K9M2"
+                maxlength="20"
+                class="uppercase tracking-widest font-mono"
+                hint="Minta kode aktivasi 6 karakter kepada admin FCA Net untuk memverifikasi nomor Anda."
                 required
             />
 

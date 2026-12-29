@@ -22,6 +22,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title }} — FCA Net</title>
     @fonts
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -90,7 +91,7 @@
                             data-mobile-menu-toggle
                             aria-expanded="false"
                             aria-label="Buka menu navigasi"
-                            class="lg:hidden inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition">
+                            class="{{ $isAdmin ? 'lg:hidden' : 'sm:hidden' }} inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition">
                         <svg data-icon-open class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
                         </svg>
@@ -103,7 +104,7 @@
         </div>
 
         {{-- Mobile Navigation Drawer --}}
-        <div data-mobile-menu class="hidden lg:hidden border-t border-slate-200 bg-white">
+        <div data-mobile-menu class="hidden {{ $isAdmin ? 'lg:hidden' : 'sm:hidden' }} border-t border-slate-200 bg-white">
             <div class="max-w-7xl mx-auto px-4 py-3 space-y-1">
                 @if ($isAdmin)
                     @foreach ($adminNav as $item)

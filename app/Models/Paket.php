@@ -29,4 +29,18 @@ class Paket extends Model
     {
         return $this->hasMany(Pelanggan::class, 'id_paket');
     }
+
+    /**
+     * Label kecepatan yang ramah dibaca, termasuk untuk paket impor tanpa kolom Mbps.
+     */
+    public function getKecepatanLabelAttribute(): string
+    {
+        $kecepatan = trim((string) $this->kecepatan_mbps);
+
+        if ($kecepatan === '' || strtolower($kecepatan) === 'umum') {
+            return 'Belum diisi';
+        }
+
+        return "{$kecepatan} Mbps";
+    }
 }

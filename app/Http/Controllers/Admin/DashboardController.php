@@ -7,6 +7,7 @@ use App\Models\Paket;
 use App\Models\Pelanggan;
 use App\Models\Pembayaran;
 use App\Models\Tagihan;
+use Carbon\Carbon;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -33,9 +34,11 @@ class DashboardController extends Controller
 
         $ringkasanTagihan = [
             "periode" => $periodeIni,
+            "periode_label" => Carbon::parse($periodeIni . "-01")->locale("id")->translatedFormat("F Y"),
             "jumlah_tagihan" => $tagihanBulanIni->count(),
             "total_nominal" => $tagihanBulanIni->sum("jumlah_tagihan"),
             "total_terbayar" => $tagihanBulanIni->sum(fn ($t) => min($t->jumlah_tagihan, $t->total_terbayar)),
+            "total_lebih_bayar" => $tagihanBulanIni->sum("lebih_bayar"),
             "total_sisa" => $tagihanBulanIni->sum("sisa_tagihan"),
             "lunas" => $tagihanBulanIni->where("status_kode", "lunas")->count(),
             "kurang_bayar" => $tagihanBulanIni->where("status_kode", "kurang_bayar")->count(),

@@ -1,19 +1,25 @@
 <x-layouts.app title="Detail Tagihan {{ $tagihan->pelanggan->nama }}">
     <x-page-header
         title="Tagihan {{ $tagihan->pelanggan->nama }}"
-        subtitle="Periode {{ $tagihan->periode_label }} ({{ $tagihan->periode }}) &bull; Paket {{ $tagihan->pelanggan->paket->nama_paket }} ({{ $tagihan->pelanggan->paket->kecepatan_mbps }} Mbps)"
+        subtitle="Periode {{ $tagihan->periode_label }} ({{ $tagihan->periode }}) &bull; Paket {{ $tagihan->pelanggan->paket->nama_paket }} ({{ $tagihan->pelanggan->paket->kecepatan_label }})"
         :back-url="route('admin.tagihan.index', ['periode' => $tagihan->periode])"
         back-label="Kembali ke Daftar Tagihan"
     >
         <x-slot:actions>
             <x-status-badge :status="$tagihan->status_kode" :label="$tagihan->status_label" />
             @if ($tagihan->sisa_tagihan > 0)
-                <form action="{{ route('admin.pengingat.kirim', $tagihan) }}" method="POST" target="_blank" onsubmit="setTimeout(() => window.location.reload(), 800)">
-                    @csrf
-                    <x-button type="submit" variant="secondary" size="sm">
-                        Kirim Pengingat WA
+                @if (filled($tagihan->pelanggan->no_hp))
+                    <form action="{{ route('admin.pengingat.kirim', $tagihan) }}" method="POST" data-wa-reminder-form>
+                        @csrf
+                        <x-button type="submit" variant="secondary" size="sm">
+                            Kirim Pengingat WA
+                        </x-button>
+                    </form>
+                @else
+                    <x-button :href="route('admin.pelanggan.edit', $tagihan->pelanggan)" variant="secondary" size="sm" title="Lengkapi nomor HP pelanggan terlebih dahulu">
+                        Lengkapi No. HP untuk WA
                     </x-button>
-                </form>
+                @endif
             @endif
         </x-slot:actions>
     </x-page-header>
@@ -23,7 +29,7 @@
         <x-stat-card
             label="Jatuh Tempo"
             :value="$tagihan->jatuh_tempo->format('d/m/Y')"
-            :subtext="'No. HP: ' . $tagihan->pelanggan->no_hp"
+            :subtext="'No. HP: ' . ($tagihan->pelanggan->no_hp ?: 'Belum ada')"
         />
         <x-stat-card
             label="Jumlah Tagihan"
@@ -32,6 +38,7 @@
         <x-stat-card
             label="Total Terbayar"
             :value="'Rp' . number_format($tagihan->total_terbayar, 0, ',', '.')"
+            :subtext="$tagihan->lebih_bayar > 0 ? 'Lebih bayar: Rp' . number_format($tagihan->lebih_bayar, 0, ',', '.') : null"
             tone="success"
         />
         <x-stat-card
@@ -138,22 +145,16 @@
                                     </td>
                                     <td class="px-4 py-3.5 whitespace-nowrap">
                                         @if (! $bayar->isDibatalkan())
-                                            <form action="{{ route('admin.pembayaran.batal', $bayar) }}" method="POST" class="flex items-center gap-1.5">
-                                                @csrf
-                                                @method('PATCH')
-                                                <input
-                                                    type="text"
-                                                    name="alasan_batal"
-                                                    placeholder="Alasan pembatalan"
-                                                    minlength="3"
-                                                    maxlength="300"
-                                                    required
-                                                    class="w-36 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
-                                                >
-                                                <x-button type="submit" variant="danger-outline" size="xs">
-                                                    Batalkan
-                                                </x-button>
-                                            </form>
+                                            <x-button
+                                                type="button"
+                                                variant="danger-outline"
+                                                size="xs"
+                                                data-open-batal-modal
+                                                :data-action="route('admin.pembayaran.batal', $bayar)"
+                                                :data-info="'Rp' . number_format($bayar->jumlah_bayar, 0, ',', '.') . ' (' . strtoupper($bayar->metode) . ') tanggal ' . $bayar->tanggal_bayar->format('d/m/Y')"
+                                            >
+                                                Batalkan
+                                            </x-button>
                                         @else
                                             <span class="text-slate-400">-</span>
                                         @endif
@@ -191,6 +192,55 @@
                     </ul>
                 @endif
             </section>
+        </div>
+    </div>
+
+    {{-- Modal Konfirmasi Pembatalan Pembayaran --}}
+    <div
+        data-batal-modal
+        aria-hidden="true"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="batal-modal-title"
+        class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+    >
+        <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+            <div class="space-y-1">
+                <h3 id="batal-modal-title" class="text-base font-semibold text-slate-900">Konfirmasi Pembatalan Pembayaran</h3>
+                <p class="text-xs text-slate-500">
+                    Anda akan membatalkan pembayaran <strong data-batal-info class="text-slate-800"></strong>. Transaksi ini akan tetap tersimpan sebagai riwayat tetapi tidak lagi dihitung.
+                </p>
+            </div>
+
+            <form data-batal-form method="POST" action="" class="space-y-4">
+                @csrf
+                @method('PATCH')
+                <div class="space-y-1.5">
+                    <label for="modal-alasan-batal" class="block text-sm font-medium text-slate-700">
+                        Alasan Pembatalan <span class="text-rose-500">*</span>
+                    </label>
+                    <textarea
+                        id="modal-alasan-batal"
+                        name="alasan_batal"
+                        data-batal-reason
+                        rows="3"
+                        minlength="3"
+                        maxlength="300"
+                        required
+                        placeholder="Contoh: Salah input nominal atau duplikat catatan"
+                        class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                    ></textarea>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <x-button type="button" variant="secondary" size="sm" data-close-batal-modal>
+                        Batal
+                    </x-button>
+                    <x-button type="submit" variant="danger" size="sm">
+                        Ya, Batalkan Pembayaran
+                    </x-button>
+                </div>
+            </form>
         </div>
     </div>
 </x-layouts.app>

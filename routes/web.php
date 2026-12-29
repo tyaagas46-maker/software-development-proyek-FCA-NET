@@ -60,6 +60,8 @@ Route::middleware(["auth", "role:admin"])
             ->except(["show", "destroy"]);
         Route::patch("pelanggan/{pelanggan}/toggle-status", [PelangganController::class, "toggleStatus"])
             ->name("pelanggan.toggle-status");
+        Route::patch("pelanggan/{pelanggan}/kode-aktivasi", [PelangganController::class, "generateKodeAktivasi"])
+            ->name("pelanggan.kode-aktivasi");
 
 
         Route::get("/tagihan", [TagihanController::class, "index"])

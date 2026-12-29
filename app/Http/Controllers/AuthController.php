@@ -87,20 +87,22 @@ class AuthController extends Controller
             return $this->redirectBasedOnRole(Auth::user()->role);
         }
 
-        // Normalisasi nomor HP sebelum validasi & pencocokan ke database
+        // Normalisasi nomor HP dan kode aktivasi sebelum validasi & pencocokan ke database
         $request->merge([
             "no_hp" => PhoneHelper::normalizeLoginIdentifier((string) $request->input("no_hp", "")),
+            "kode_aktivasi" => strtoupper(trim((string) $request->input("kode_aktivasi", ""))),
         ]);
 
         $validated = $request->validate([
-            "nama" => ["required", "string", "max:150"],
             "no_hp" => ["required", "string", "regex:/^08[0-9]{7,13}$/"],
+            "kode_aktivasi" => ["required", "string", "min:4", "max:20"],
             "password" => ["required", "string", "min:6", "confirmed"],
         ], [
-            "nama.required" => "Nama lengkap wajib diisi.",
-            "nama.max" => "Nama lengkap maksimal 150 karakter.",
             "no_hp.required" => "Nomor HP wajib diisi.",
             "no_hp.regex" => "Format nomor HP tidak valid (contoh: 081234567890).",
+            "kode_aktivasi.required" => "Kode aktivasi wajib diisi. Minta kode dari pengelola FCA Net.",
+            "kode_aktivasi.min" => "Kode aktivasi minimal 4 karakter.",
+            "kode_aktivasi.max" => "Kode aktivasi maksimal 20 karakter.",
             "password.required" => "Kata sandi wajib diisi.",
             "password.min" => "Kata sandi minimal 6 karakter.",
             "password.confirmed" => "Konfirmasi kata sandi tidak cocok.",
@@ -112,40 +114,36 @@ class AuthController extends Controller
                 ->lockForUpdate()
                 ->first();
 
-            if (! $pelanggan) {
-                throw ValidationException::withMessages([
-                    "no_hp" => "Nomor HP tidak ditemukan di data pelanggan FCA Net. Hubungi pengelola jika Anda sudah berlangganan.",
-                ]);
-            }
+            // Gunakan pesan yang sama untuk semua kegagalan agar tidak membocorkan
+            // apakah suatu nomor HP terdaftar, nonaktif, atau kode aktivasinya salah.
+            $kodeValid = $pelanggan
+                && filled($pelanggan->kode_aktivasi)
+                && hash_equals(strtoupper($pelanggan->kode_aktivasi), $validated["kode_aktivasi"]);
 
-            if ($pelanggan->status !== "aktif") {
+            if (
+                ! $pelanggan
+                || $pelanggan->status !== "aktif"
+                || $pelanggan->id_user !== null
+                || ! $kodeValid
+                || User::where("username", $validated["no_hp"])->exists()
+            ) {
                 throw ValidationException::withMessages([
-                    "no_hp" => "Status langganan Anda saat ini nonaktif. Silakan hubungi pengelola FCA Net.",
-                ]);
-            }
-
-            if ($pelanggan->id_user !== null) {
-                throw ValidationException::withMessages([
-                    "no_hp" => "Nomor HP ini sudah terdaftar. Silakan langsung masuk ke akun Anda.",
-                ]);
-            }
-
-            if (User::where("username", $validated["no_hp"])->exists()) {
-                throw ValidationException::withMessages([
-                    "no_hp" => "Nomor HP ini sudah terdaftar. Silakan langsung masuk ke akun Anda.",
+                    "no_hp" => "Nomor HP atau kode aktivasi tidak valid.",
                 ]);
             }
 
             $user = User::create([
-                "nama" => $validated["nama"],
+                // Gunakan nama resmi dari data pelanggan agar konsisten dengan catatan admin
+                "nama" => $pelanggan->nama,
                 "username" => $validated["no_hp"],
                 "password" => Hash::make($validated["password"]),
                 "role" => "pelanggan",
             ]);
 
-            // Tautkan akun user baru ke data pelanggan
+            // Tautkan akun user baru & hanguskan kode aktivasi (sekali pakai)
             $pelanggan->update([
                 "id_user" => $user->id,
+                "kode_aktivasi" => null,
             ]);
 
             return $user;

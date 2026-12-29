@@ -80,6 +80,11 @@ class Tagihan extends Model
         return max(0, $this->jumlah_tagihan - $this->total_terbayar);
     }
 
+    public function getLebihBayarAttribute(): int
+    {
+        return max(0, $this->total_terbayar - $this->jumlah_tagihan);
+    }
+
     /**
      * Aturan status dinamis sesuai Proposal Bagian 5.2:
      * 1. lunas        : total pembayaran >= jumlah_tagihan

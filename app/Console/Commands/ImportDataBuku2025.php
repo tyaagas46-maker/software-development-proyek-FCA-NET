@@ -64,7 +64,7 @@ class ImportDataBuku2025 extends Command
         $delimiter = substr_count($barisPertama, ';') > substr_count($barisPertama, ',') ? ';' : ',';
         rewind($handle);
 
-        $header = fgetcsv($handle, 0, $delimiter);
+        $header = fgetcsv($handle, 0, $delimiter, escape: '\\');
         if (! $header) {
             fclose($handle);
             $this->error('Header CSV tidak terbaca.');
@@ -89,7 +89,7 @@ class ImportDataBuku2025 extends Command
 
         DB::beginTransaction();
         try {
-            while (($cols = fgetcsv($handle, 0, $delimiter)) !== false) {
+            while (($cols = fgetcsv($handle, 0, $delimiter, escape: '\\')) !== false) {
                 $barisKe++;
 
                 // Lewati baris kosong
@@ -108,11 +108,11 @@ class ImportDataBuku2025 extends Command
                 $noHp = PhoneHelper::normalizeLoginIdentifier((string) $row['no_hp']);
                 $alamat = trim((string) $row['alamat']);
                 $paketKey = strtolower(str_replace([' ', 'mbps'], '', (string) $row['paket']));
-                $tarif = (int) preg_replace('/[^0-9]/', '', (string) $row['tarif']);
+                $tarif = $this->parseNominalUang((string) $row['tarif']);
                 $siklus = (int) trim((string) $row['siklus']);
 
-                if ($nama === '' || ! preg_match('/^08[0-9]{7,13}$/', $noHp)) {
-                    $this->warn("Baris {$barisKe} ({$nama}) dilewati: nama kosong atau nomor HP '{$row['no_hp']}' tidak valid.");
+                if ($nama === '' || str_contains(strtolower($nama), 'dicoret') || ! preg_match('/^08[0-9]{7,13}$/', $noHp)) {
+                    $this->warn("Baris {$barisKe} ({$nama}) dilewati: nama kosong/dicoret atau nomor HP '{$row['no_hp']}' tidak valid.");
                     $statistik['error']++;
                     continue;
                 }
@@ -153,11 +153,16 @@ class ImportDataBuku2025 extends Command
                     }
 
                     $isi = trim((string) $row[$namaKolom]);
-                    $isiLower = strtolower($isi);
+                    $isiLower = mb_strtolower($isi);
 
-                    // Penanda jika pelanggan belum berlangganan pada bulan tersebut
-                    if (in_array($isiLower, ['skip', 'x', 'belum_pasang'], true)) {
+                    // Penanda jika pelanggan belum berlangganan / berhenti pada bulan tersebut
+                    if (in_array($isiLower, ['-', 'skip', 'x', 'belum_pasang'], true)) {
                         continue;
+                    }
+
+                    if (in_array($isiLower, ['pts', 'putus'], true)) {
+                        $pelanggan->update(['status' => 'nonaktif']);
+                        break;
                     }
 
                     $periode = sprintf('2025-%02d', $angkaBulan);
@@ -173,10 +178,10 @@ class ImportDataBuku2025 extends Command
                     }
 
                     $parsed = $this->parsePembayaranSel($isi, $tagihan->jumlah_tagihan);
-                    if ($parsed['nominal'] > 0 && ! $tagihan->pembayaranAktif()->exists()) {
+                    if ($parsed['nominal'] > 0 && ! $tagihan->pembayaran()->exists()) {
                         Pembayaran::create([
                             'id_tagihan' => $tagihan->id,
-                            'jumlah_bayar' => min($parsed['nominal'], $tagihan->jumlah_tagihan),
+                            'jumlah_bayar' => $parsed['nominal'],
                             'metode' => $parsed['metode'],
                             'tanggal_bayar' => $jatuhTempo,
                             'catatan' => 'Impor data buku 2025',
@@ -211,28 +216,42 @@ class ImportDataBuku2025 extends Command
     }
 
     /**
-     * Memaknai isi sel buku catatan 2025:
-     * - "" / "-" / "0" -> belum bayar (0)
-     * - "lunas" / "v" / "ok" -> bayar penuh tunai
-     * - "tf" / "lunas tf" -> bayar penuh transfer
-     * - "50000" / "50.000 tf" -> bayar sesuai nominal (tunai atau transfer)
+     * Memaknai isi sel buku catatan 2025 secara ketat.
      */
     private function parsePembayaranSel(string $isi, int $tarif): array
     {
-        $lower = strtolower(trim($isi));
+        $lower = mb_strtolower(trim($isi));
         $metode = (str_contains($lower, 'tf') || str_contains($lower, 'transfer'))
             ? 'transfer'
             : 'tunai';
 
-        $angka = (int) preg_replace('/[^0-9]/', '', $isi);
+        if (in_array($lower, ['lunas', 'tf', 'transfer', 'tunai', 'v', 'ok', 'ya', '✓', '✔', '☑'], true)) {
+            return ['nominal' => $tarif, 'metode' => $metode];
+        }
+
+        $angka = $this->parseNominalUang($isi);
         if ($angka > 0) {
             return ['nominal' => $angka, 'metode' => $metode];
         }
 
-        if (in_array($lower, ['lunas', 'tf', 'transfer', 'tunai', 'v', 'ok', 'ya'], true)) {
-            return ['nominal' => $tarif, 'metode' => $metode];
+        return ['nominal' => 0, 'metode' => $metode];
+    }
+
+    private function parseNominalUang(string $isi): int
+    {
+        $clean = mb_strtolower(trim($isi));
+        // Hapus prefiks Rp (dengan/tanpa titik/spasi) dan label metode pembayaran,
+        // termasuk yang menempel pada angka seperti "Rp130.000" atau "130.000tf".
+        $clean = preg_replace('/\brp\.?\s*/u', '', $clean);
+        $clean = preg_replace('/(?<![a-z])(?:lunas|transfer|tf|tunai)(?![a-z])/u', '', $clean);
+        $clean = preg_replace('/\s+/', '', $clean);
+
+        if ($clean === '' || ! preg_match('/^(\d{1,3}([.,]\d{3})+|\d+)$/', $clean)) {
+            return 0;
         }
 
-        return ['nominal' => 0, 'metode' => $metode];
+        $angka = (int) preg_replace('/[^0-9]/', '', $clean);
+
+        return $angka >= 1000 ? $angka : 0;
     }
 }

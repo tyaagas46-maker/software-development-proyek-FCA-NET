@@ -21,7 +21,24 @@ class Pelanggan extends Model
         'tarif_khusus',
         'status',
         'siklus_tagihan',
+        'kode_aktivasi',
     ];
+
+    /**
+     * Membuat kode aktivasi acak 6 karakter tanpa karakter ambigu (0/O/1/I).
+     */
+    public static function buatKodeAktivasi(): string
+    {
+        $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $kode = '';
+        $max = strlen($chars) - 1;
+
+        for ($i = 0; $i < 6; $i++) {
+            $kode .= $chars[random_int(0, $max)];
+        }
+
+        return $kode;
+    }
 
     protected function casts(): array
     {

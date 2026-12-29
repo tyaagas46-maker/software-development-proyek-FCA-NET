@@ -1,3 +1,6 @@
+-- ARSIP RANCANGAN AWAL: Skema database ini sudah usang dan tidak dipakai aplikasi.
+-- Skema resmi yang berlaku ada di folder database/migrations/.
+
 -- Active: 1793625810291@@127.0.0.1@5432@fcanet
 CREATE DATABASE fcanet;
 

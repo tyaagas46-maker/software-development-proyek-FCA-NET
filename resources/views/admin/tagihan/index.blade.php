@@ -104,7 +104,7 @@
             <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
                 <div>
                     <span class="text-slate-500">Periode:</span>
-                    <strong class="text-slate-900 ml-1">{{ $periode }}</strong>
+                    <strong class="text-slate-900 ml-1">{{ $ringkasan['periode_label'] }}</strong>
                 </div>
                 <div>
                     <span class="text-slate-500">Total Tagihan:</span>
@@ -114,6 +114,12 @@
                     <span class="text-slate-500">Terbayar:</span>
                     <strong class="text-emerald-700 tabular-nums ml-1">Rp{{ number_format($ringkasan['total_terbayar'], 0, ',', '.') }}</strong>
                 </div>
+                @if ($ringkasan['total_lebih_bayar'] > 0)
+                    <div>
+                        <span class="text-slate-500">Lebih Bayar:</span>
+                        <strong class="text-blue-700 tabular-nums ml-1">Rp{{ number_format($ringkasan['total_lebih_bayar'], 0, ',', '.') }}</strong>
+                    </div>
+                @endif
             </div>
 
             <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -154,12 +160,17 @@
                         <tr class="hover:bg-slate-50/75 transition">
                             <td class="px-5 py-3.5">
                                 <p class="font-medium text-slate-900">{{ $t->pelanggan->nama }}</p>
-                                <p class="text-xs text-slate-500">{{ $t->pelanggan->no_hp }}</p>
+                                <p class="text-xs text-slate-500">{{ $t->pelanggan->no_hp ?: 'No. HP belum ada' }}</p>
                             </td>
                             <td class="px-5 py-3.5 text-slate-700 whitespace-nowrap">{{ $t->periode_label }}</td>
                             <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">{{ $t->jatuh_tempo->format('d/m/Y') }}</td>
                             <td class="px-5 py-3.5 text-right text-slate-700 tabular-nums whitespace-nowrap">Rp{{ number_format($t->jumlah_tagihan, 0, ',', '.') }}</td>
-                            <td class="px-5 py-3.5 text-right text-slate-700 tabular-nums whitespace-nowrap">Rp{{ number_format($t->total_terbayar, 0, ',', '.') }}</td>
+                            <td class="px-5 py-3.5 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                                Rp{{ number_format($t->total_terbayar, 0, ',', '.') }}
+                                @if ($t->lebih_bayar > 0)
+                                    <span class="block text-[11px] font-medium text-blue-700">+Rp{{ number_format($t->lebih_bayar, 0, ',', '.') }} lebih</span>
+                                @endif
+                            </td>
                             <td class="px-5 py-3.5 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">Rp{{ number_format($t->sisa_tagihan, 0, ',', '.') }}</td>
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <x-status-badge :status="$t->status_kode" :label="$t->status_label" />

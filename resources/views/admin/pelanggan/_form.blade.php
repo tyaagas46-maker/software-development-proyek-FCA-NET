@@ -21,9 +21,11 @@
             type="text"
             inputmode="tel"
             :value="old('no_hp', $pelanggan?->no_hp)"
-            placeholder="08xxxxxxxxxx"
-            hint="Gunakan nomor HP Indonesia yang aktif (contoh: 081234567890)."
-            required
+            placeholder="08xxxxxxxxxx (boleh dikosongkan sementara)"
+            :hint="$pelanggan?->id_user
+                ? 'Wajib diisi karena pelanggan ini sudah memiliki akun portal.'
+                : 'Opsional untuk pelanggan impor CSV. Wajib diisi sebelum mengirim pengingat WA atau aktivasi akun.'"
+            :required="(bool) $pelanggan?->id_user"
         />
     </div>
 
@@ -44,7 +46,7 @@
             @endif
             @foreach ($pakets as $paket)
                 <option value="{{ $paket->id }}" @selected(old('id_paket', $pelanggan?->id_paket) == $paket->id)>
-                    {{ $paket->nama_paket }} ({{ $paket->kecepatan_mbps }} Mbps) &mdash; Rp{{ number_format($paket->tarif_standar, 0, ',', '.') }}
+                    {{ $paket->nama_paket }} ({{ $paket->kecepatan_label }}) &mdash; Rp{{ number_format($paket->tarif_standar, 0, ',', '.') }}
                 </option>
             @endforeach
         </x-form.select>

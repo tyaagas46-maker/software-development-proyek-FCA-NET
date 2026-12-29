@@ -1,7 +1,7 @@
 <x-layouts.app title="Rincian Tagihan {{ $tagihan->periode_label }}">
     <x-page-header
         title="Rincian Tagihan {{ $tagihan->periode_label }}"
-        subtitle="{{ $tagihan->pelanggan->nama }} &bull; {{ $tagihan->pelanggan->paket->nama_paket }} ({{ $tagihan->pelanggan->paket->kecepatan_mbps }} Mbps)"
+        subtitle="{{ $tagihan->pelanggan->nama }} &bull; {{ $tagihan->pelanggan->paket->nama_paket }} ({{ $tagihan->pelanggan->paket->kecepatan_label }})"
         :back-url="route('pelanggan.dashboard')"
         back-label="Kembali ke Portal Pelanggan"
     >
@@ -23,6 +23,7 @@
         <x-stat-card
             label="Total Terbayar"
             :value="'Rp' . number_format($tagihan->total_terbayar, 0, ',', '.')"
+            :subtext="$tagihan->lebih_bayar > 0 ? 'Lebih bayar: Rp' . number_format($tagihan->lebih_bayar, 0, ',', '.') : null"
             tone="success"
         />
         <x-stat-card
